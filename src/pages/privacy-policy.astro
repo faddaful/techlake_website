@@ -1,45 +1,15 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17937524967"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'AW-17937524967');
-    </script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="TechLake Privacy Policy - How we collect, use, and protect your personal data in compliance with UK GDPR, DPA 2018, and PECR.">
-    <title>Privacy Policy | TechLake</title>
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-</head>
-<body>
-    <!-- Navigation -->
-    <nav class="navbar">
-        <div class="container">
-            <a href="/" class="logo">
-                <img src="images/techlake_logo.png" alt="Techlake">
-            </a>
-            <ul class="nav-links">
-                <li><a href="/#services">Services</a></li>
-                <li><a href="/#products">Products</a></li>
-                <li><a href="/#about">About</a></li>
-                <li><a href="/#contact" class="nav-cta">Book a call</a></li>
-            </ul>
-            <button class="mobile-menu-btn" aria-label="Toggle menu">
-                <span></span>
-                <span></span>
-                <span></span>
-            </button>
-        </div>
-    </nav>
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import CookieConsent from '../components/CookieConsent.astro';
+---
+<BaseLayout
+    title="Privacy Policy | TechLake"
+    description="TechLake Privacy Policy - How we collect, use, and protect your personal data in compliance with UK GDPR, DPA 2018, and PECR."
+>
+    <Nav />
 
-    <!-- Privacy Policy Content -->
     <section class="legal-page">
         <div class="container">
             <div class="breadcrumb">
@@ -287,108 +257,6 @@
         </div>
     </section>
 
-    <!-- Footer -->
-    <footer class="footer">
-        <div class="container">
-            <div class="footer-grid">
-                <div class="footer-brand">
-                    <a href="/" class="logo">
-                        <img src="images/techlake_logo.png" alt="Techlake">
-                    </a>
-                    <p>SaaS product design consulting.</p>
-                </div>
-                <div class="footer-links">
-                    <h4>Services</h4>
-                    <ul>
-                        <li><a href="/#services">Product Discovery</a></li>
-                        <li><a href="/#services">UX/UI Design</a></li>
-                        <li><a href="/#services">MVP Prototyping</a></li>
-                        <li><a href="/#services">Design Systems</a></li>
-                    </ul>
-                </div>
-                <div class="footer-links">
-                    <h4>Products</h4>
-                    <ul>
-                        <li><a href="/cribfin/">Cribfin</a></li>
-                    </ul>
-                </div>
-                <div class="footer-links">
-                    <h4>Company</h4>
-                    <ul>
-                        <li><a href="/#about">About</a></li>
-                        <li><a href="/#contact">Contact</a></li>
-                        <li><a href="mailto:info@techlake.co">info@techlake.co</a></li>
-                        <li><a href="privacy-policy.html">Privacy Policy</a></li>
-                        <li><a href="terms-and-conditions.html">Terms &amp; Conditions</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="footer-bottom">
-                <p>&copy; 2026 Techlake Ltd. All rights reserved.</p>
-                <div class="footer-legal-links">
-                    <a href="privacy-policy.html">Privacy Policy</a>
-                    <a href="terms-and-conditions.html">Terms &amp; Conditions</a>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-    <script>
-        document.querySelector('.mobile-menu-btn')?.addEventListener('click', function() {
-            document.querySelector('.nav-links').classList.toggle('active');
-            this.classList.toggle('active');
-        });
-    </script>
-
-    <!-- Cookie Consent Overlay -->
-    <div class="cookie-overlay" id="cookieOverlay">
-        <div class="cookie-banner">
-            <div class="cookie-banner-icon">&#x1f36a;</div>
-            <div class="cookie-banner-title">We Value Your Privacy</div>
-            <div class="cookie-banner-text">
-                <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. You can accept or reject optional cookies. See our <a href="privacy-policy.html">Privacy Policy</a> for details.</p>
-            </div>
-            <div class="cookie-banner-buttons">
-                <button class="cookie-btn cookie-btn-accept" id="cookieAccept">Accept All</button>
-                <button class="cookie-btn cookie-btn-reject" id="cookieReject">Reject Optional</button>
-            </div>
-        </div>
-    </div>
-
-    <script>
-    (function() {
-        var consent = localStorage.getItem('cookie_consent');
-        if (!consent) {
-            setTimeout(function() {
-                document.getElementById('cookieOverlay').classList.add('active');
-            }, 500);
-        } else if (consent === 'accepted') {
-            loadTawkTo();
-        }
-
-        document.getElementById('cookieAccept').addEventListener('click', function() {
-            localStorage.setItem('cookie_consent', 'accepted');
-            document.getElementById('cookieOverlay').classList.remove('active');
-            loadTawkTo();
-        });
-
-        document.getElementById('cookieReject').addEventListener('click', function() {
-            localStorage.setItem('cookie_consent', 'rejected');
-            document.getElementById('cookieOverlay').classList.remove('active');
-        });
-
-        function loadTawkTo() {
-            var Tawk_API = window.Tawk_API || {};
-            var Tawk_LoadStart = new Date();
-            var s1 = document.createElement("script");
-            var s0 = document.getElementsByTagName("script")[0];
-            s1.async = true;
-            s1.src = 'https://embed.tawk.to/587cc162e8239e1d977994c5/default';
-            s1.charset = 'UTF-8';
-            s1.setAttribute('crossorigin', '*');
-            s0.parentNode.insertBefore(s1, s0);
-        }
-    })();
-    </script>
-</body>
-</html>
+    <Footer />
+    <CookieConsent />
+</BaseLayout>

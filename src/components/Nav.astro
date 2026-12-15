@@ -1,0 +1,44 @@
+---
+interface Props {
+  // pages other than home link back to the home page sections
+  home?: boolean;
+}
+
+const { home = false } = Astro.props;
+const base = home ? '' : '/';
+---
+<nav class="navbar">
+    <div class="container">
+        <a href="/" class="logo">
+            <img src="/images/techlake_logo.png" alt="Techlake">
+        </a>
+        <ul class="nav-links">
+            <li><a href={`${base}#services`}>Services</a></li>
+            <li><a href={`${base}#products`}>Products</a></li>
+            <li><a href={`${base}#about`}>About</a></li>
+            <li><a href={`${base}#contact`} class="nav-cta">Book a call</a></li>
+        </ul>
+        <button class="mobile-menu-btn" aria-label="Toggle menu">
+            <span></span><span></span><span></span>
+        </button>
+    </div>
+</nav>
+
+<script>
+    const menuBtn = document.querySelector<HTMLButtonElement>('.mobile-menu-btn');
+    const navLinks = document.querySelector<HTMLUListElement>('.nav-links');
+
+    if (menuBtn && navLinks) {
+        menuBtn.addEventListener('click', () => {
+            navLinks.classList.toggle('active');
+            menuBtn.classList.toggle('active');
+        });
+        // in-page anchors on home don't reload, so the menu has to close itself
+        navLinks.querySelectorAll('a').forEach((link) => {
+            link.addEventListener('click', () => {
+                navLinks.classList.remove('active');
+                menuBtn.classList.remove('active');
+            });
+        });
+    }
+</script>

@@ -1,0 +1,77 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import CookieConsent from '../components/CookieConsent.astro';
+---
+<BaseLayout
+    title="Thank You for Your Purchase | TechLake"
+    description="Thank you for your purchase from TechLake. Here's what happens next."
+    bodyClass="thankyou-page"
+>
+    <meta slot="head" name="robots" content="noindex, nofollow">
+
+    <Nav />
+
+    <section class="thankyou-section">
+        <div class="container">
+            <div class="thankyou-content">
+                <div class="thankyou-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </div>
+
+                <h1>Thank You for Your Purchase!</h1>
+                <p class="thankyou-subtitle">Your order has been confirmed. We're excited to help you take control of your finances.</p>
+
+                <div class="thankyou-steps">
+                    <h2>What Happens Next</h2>
+
+                    <div class="thankyou-step">
+                        <div class="thankyou-step-num">1</div>
+                        <div class="thankyou-step-text">
+                            <h3>Check Your Email</h3>
+                            <p>You'll receive an email from Lemonsqueezy with your order confirmation and download link. Check your spam/junk folder if you don't see it within a few minutes.</p>
+                        </div>
+                    </div>
+
+                    <div class="thankyou-step">
+                        <div class="thankyou-step-num">2</div>
+                        <div class="thankyou-step-text">
+                            <h3>Download Your Product</h3>
+                            <p>Click the download link in your email to get your spreadsheet file. You can use it with Google Sheets or Microsoft Excel.</p>
+                        </div>
+                    </div>
+
+                    <div class="thankyou-step">
+                        <div class="thankyou-step-num">3</div>
+                        <div class="thankyou-step-text">
+                            <h3>Start Using It</h3>
+                            <p>Open the spreadsheet and follow the instructions on the "Getting Started" tab. Enter your data and let the toolkit do the calculations for you.</p>
+                        </div>
+                    </div>
+
+                    <div class="thankyou-step">
+                        <div class="thankyou-step-num">4</div>
+                        <div class="thankyou-step-text">
+                            <h3>Get Help If You Need It</h3>
+                            <p>If you have any questions or need assistance setting things up, don't hesitate to reach out. We're here to help.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="thankyou-support">
+                    <p>Need help? Contact our support team:</p>
+                    <p><a href="mailto:support@techlake.co">support@techlake.co</a></p>
+                </div>
+
+                <div class="thankyou-buttons">
+                    <a href="products/" class="btn btn-primary">Browse More Products</a>{' '}
+                    <a href="/" class="btn btn-secondary">Back to Home</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <Footer />
+    <CookieConsent />
+</BaseLayout>

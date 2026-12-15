@@ -1,17 +1,28 @@
 # Deployment files (keep only on server, not in repo)
 deploy.php
 deploy.log
-.log
+*.log
+.rate-limit
+.login_attempts.json
 
 # Environment files
+# .htaccess and .env.example are tracked on purpose (they ship from public/)
 .env
 .env.local
-.htaccess
-.env.example
 
 # Static config — secrets must come from js/config.php (reads .env server-side)
 # Committing this file would expose API keys. It is safe to delete any local copy.
-js/config.js
+**/js/config.js
+
+# Build output and dependencies
+node_modules/
+dist/
+.astro/
+
+# Playwright output
+test-results/
+playwright-report/
+playwright/.cache/
 
 # IDE/Editor
 .idea/

@@ -1,7 +1,11 @@
 # Enforce HTTPS
 RewriteEngine On
-RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# LOCAL_PREVIEW is only defined by the Docker preview (plain http on the LAN).
+# Production never defines it, so the redirect always runs live.
+<IfDefine !LOCAL_PREVIEW>
+    RewriteCond %{HTTPS} off
+    RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfDefine>
 
 # Security Headers
 <IfModule mod_headers.c>

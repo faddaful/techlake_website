@@ -1,0 +1,38 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Services from '../components/Services.astro';
+import Products from '../components/Products.astro';
+import About from '../components/About.astro';
+import Contact from '../components/Contact.astro';
+import Footer from '../components/Footer.astro';
+import CookieConsent from '../components/CookieConsent.astro';
+---
+<BaseLayout
+    title="Techlake | SaaS Product Design Consulting"
+    description="Techlake is a SaaS product design consultancy. We help founders and product teams move from idea to designed, buildable product through discovery, UX/UI design, and prototyping."
+    forms={true}
+>
+    <Fragment slot="head">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="Techlake">
+        <meta property="og:title" content="Techlake | SaaS Product Design Consulting">
+        <meta property="og:description" content="From SaaS idea to designed, buildable product. Product discovery, UX/UI design, MVP prototyping, and design systems.">
+        <meta property="og:url" content="https://techlake.co/">
+        <meta property="og:image" content="https://techlake.co/images/techlake_logo.png">
+
+        <meta name="twitter:card" content="summary">
+        <meta name="twitter:title" content="Techlake | SaaS Product Design Consulting">
+        <meta name="twitter:description" content="From SaaS idea to designed, buildable product. Product discovery, UX/UI design, MVP prototyping.">
+    </Fragment>
+
+    <Nav home />
+    <Hero />
+    <Services />
+    <Products />
+    <About />
+    <Contact />
+    <Footer home />
+    <CookieConsent variant="home" />
+</BaseLayout>
