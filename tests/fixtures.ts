@@ -10,6 +10,8 @@ const BLOCKED_HOSTS: { label: string; match: (host: string) => boolean }[] = [
   { label: 'google', match: (h) => h === 'doubleclick.net' || h.endsWith('.doubleclick.net') },
   { label: 'google', match: (h) => h === 'googleadservices.com' || h.endsWith('.googleadservices.com') },
   { label: 'tawk', match: (h) => h === 'tawk.to' || h.endsWith('.tawk.to') },
+  // the pre-redesign pages still pull Inter from Google; the redesign self-hosts
+  { label: 'google-fonts', match: (h) => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com' },
 ];
 
 export interface BlockedRequest {

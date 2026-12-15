@@ -23,6 +23,10 @@ dist/
 test-results/
 playwright-report/
 playwright/.cache/
+screenshots/
+
+# Lighthouse CI output
+.lighthouseci/
 
 # IDE/Editor
 .idea/
