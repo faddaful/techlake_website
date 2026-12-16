@@ -43,6 +43,17 @@ test.describe('URLs and server rules', () => {
     expect(requested.filter((p) => /config\.js$/.test(p))).toEqual([]);
   });
 
+  for (const path of TECHLAKE_PAGES) {
+    test(`${path} uses the self-hosted font and asks Google for none`, async ({ page, blocked }) => {
+      const font = page.waitForResponse((r) => new URL(r.url()).pathname === '/fonts/archivo-latin-var.woff2');
+      await page.goto(path);
+      expect((await font).status()).toBe(200);
+      await page.waitForLoadState('load');
+      expect(blocked.filter((b) => b.label === 'google-fonts')).toEqual([]);
+      expect(await page.evaluate(() => document.fonts.check('16px Archivo'))).toBe(true);
+    });
+  }
+
   test.describe('server-only checks', () => {
     // plain HTTP, so once per browser is enough
     // eslint-disable-next-line no-empty-pattern

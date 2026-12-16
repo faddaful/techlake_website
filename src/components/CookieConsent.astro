@@ -1,28 +1,27 @@
 ---
 interface Props {
-  // home and the other pages carry slightly different wording today
+  // home and the other pages word the banner text slightly differently today
   variant?: 'home' | 'default';
 }
 
 const { variant = 'default' } = Astro.props;
 const home = variant === 'home';
 ---
-<div class="cookie-overlay" id="cookieOverlay" role={home ? 'dialog' : undefined} aria-label={home ? 'Cookie consent' : undefined}>
-    <div class="cookie-banner">
-        <div class="cookie-banner-icon">&#x1f36a;</div>
-        <div class="cookie-banner-title">{home ? 'We value your privacy' : 'We Value Your Privacy'}</div>
-        <div class="cookie-banner-text">
-            {home
-                ? <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>
-                : <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. You can accept or reject optional cookies. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>}
-        </div>
-        <div class="cookie-banner-buttons">
-            <button class="cookie-btn cookie-btn-accept" id="cookieAccept">{home ? 'Accept all' : 'Accept All'}</button>
-            <button class="cookie-btn cookie-btn-reject" id="cookieReject">{home ? 'Reject optional' : 'Reject Optional'}</button>
-        </div>
+{/* consent.ts shows it by adding .active. Not a dialog: the page stays usable. */}
+<section id="cookieOverlay" aria-labelledby="cookie-h">
+    <div>
+        <h2 id="cookie-h" class="cookie-h">We value your privacy</h2>
+        {home
+            ? <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>
+            : <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. You can accept or reject optional cookies. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>}
     </div>
-</div>
+    <div class="cookie-actions">
+        <button type="button" id="cookieAccept">Accept all</button>
+        <button type="button" id="cookieReject">Reject optional</button>
+    </div>
+</section>
 
 <script>
     import '../scripts/consent.ts';
+    import '../scripts/banner-space.ts';
 </script>

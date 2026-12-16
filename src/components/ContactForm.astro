@@ -1,33 +1,30 @@
-<div class="contact-form-card">
-    <form id="mainContactForm" novalidate>
-        <div aria-hidden="true" style="display:none">
-            <label for="website_url">Leave blank</label>
-            <input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off">
-        </div>
-        <input type="hidden" name="subject" value="New enquiry from Techlake.co">
-        <div class="form-group">
-            <label for="contact-name">Name <span aria-hidden="true" style="color:#f87171">*</span></label>
-            <input type="text" id="contact-name" name="name" required placeholder="Your name" autocomplete="name">
-            <span class="form-error" id="name-error" role="alert">Please enter your name.</span>
-        </div>
-        <div class="form-group">
-            <label for="contact-email">Email <span aria-hidden="true" style="color:#f87171">*</span></label>
-            <input type="email" id="contact-email" name="email" required placeholder="you@company.com" autocomplete="email">
-            <span class="form-error" id="email-error" role="alert">Please enter a valid email address.</span>
-        </div>
-        <div class="form-group">
-            <label for="contact-company">Company or project</label>
-            <input type="text" id="contact-company" name="company" placeholder="Optional" autocomplete="organization">
-        </div>
-        <div class="form-group">
-            <label for="contact-message">What are you building? <span aria-hidden="true" style="color:#f87171">*</span></label>
-            <textarea id="contact-message" name="message" required placeholder="Tell us about your idea or where you are stuck..."></textarea>
-            <span class="form-error" id="message-error" role="alert">Please tell us what you are building.</span>
-        </div>
-        <div class="cf-turnstile" data-sitekey="0x4AAAAAAD0ibo2vWj5a3j8h" style="margin-bottom:1rem"></div>
-        <button type="submit" class="btn btn-primary btn-block" id="mainFormBtn">Send message</button>
-    </form>
-</div>
+{/* ids, names and structure are what contact.ts reads; change them together */}
+<form id="form" novalidate>
+    <div class="hp" aria-hidden="true"><label for="website_url">Leave blank<input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off"></label></div>
+    <input type="hidden" name="subject" value="New enquiry from Techlake.co">
+    <div class="field">
+        <label for="nm">Name</label>
+        <input type="text" id="nm" name="name" autocomplete="name" aria-describedby="e1">
+        <span class="err" id="e1" role="alert"></span>
+    </div>
+    <div class="field">
+        <label for="em">Email</label>
+        <input type="email" id="em" name="email" autocomplete="email" aria-describedby="e2">
+        <span class="err" id="e2" role="alert"></span>
+    </div>
+    <div class="field">
+        <label for="co">Company or project (optional)</label>
+        <input type="text" id="co" name="company" autocomplete="organization">
+    </div>
+    <div class="field">
+        <label for="ms">What are you building?</label>
+        <textarea id="ms" name="message" aria-describedby="e3"></textarea>
+        <span class="err" id="e3" role="alert"></span>
+    </div>
+    <div id="ts"></div>
+    <button type="submit" class="btn" id="send">Send message</button>
+    <p id="said" role="status"></p>
+</form>
 
 <script>
     import '../scripts/contact.ts';

@@ -6,10 +6,9 @@ import { KNOWN_A11Y_ISSUES, type KnownIssue, type ScanState } from './known-a11y
 // The gate is WCAG 2.0, 2.1 and 2.2 at A and AA, which is the quality bar.
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 
-// axe's best-practice rules run too. Today they only record (no <main>, so
-// "region" flags almost every node, plus heading-order). Phase 5 sets this to
-// true; Lighthouse's 100 needs most of them anyway.
-const GATE_BEST_PRACTICE = false;
+// axe's best-practice rules (landmarks, heading order and so on) gate too, now
+// that the pages have main and proper landmarks. Lighthouse's 100 needs them.
+const GATE_BEST_PRACTICE = true;
 
 interface Found {
   rule: string;
@@ -99,6 +98,7 @@ for (const path of TECHLAKE_PAGES) {
   test.describe(`axe on ${path}`, () => {
     test('cookie banner open', async ({ page }, info) => {
       await page.goto(path);
+      await expect(page.locator('#cookieOverlay')).toHaveClass(/\bactive\b/);
       await expect(page.locator('#cookieOverlay')).toBeVisible();
       await settle(page);
       check(await scan(page, info, 'banner-open'), info, path, 'banner-open');
@@ -117,8 +117,8 @@ for (const path of TECHLAKE_PAGES) {
       await presetConsent(page, 'rejected');
       await page.goto(path);
       await settle(page);
-      await page.locator('.mobile-menu-btn').tap();
-      await expect(page.locator('.nav-links')).toBeVisible();
+      await page.locator('#menu').tap();
+      await expect(page.locator('#nav')).toBeVisible();
       await page.waitForTimeout(400);
       check(await scan(page, info, 'menu-open'), info, path, 'menu-open');
     });
@@ -136,4 +136,87 @@ test('axe on /cribfin/ is recorded', async ({ page }, info) => {
   const line = [...byRule].map(([r, n]) => `${r} x${n}`).join(', ') || 'none';
   info.annotations.push({ type: 'cribfin-axe', description: line });
   console.log(`[${info.project.name}] /cribfin/ axe: ${line}`);
+});
+
+// axe gives up on text over gradients and marks it "incomplete", which on the
+// home page is most of the story, about and contact copy. This measures those
+// nodes itself: hide every glyph, screenshot the element's box, and take the
+// worst contrast between the text colour and any background pixel behind it.
+interface Sampled {
+  target: string;
+  ratio: number;
+  needs: number;
+}
+
+async function sampleIncompleteContrast(page: Page): Promise<Sampled[]> {
+  const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  const targets = (results.incomplete.find((r) => r.id === 'color-contrast')?.nodes ?? []).map((n) =>
+    n.target.map((t) => (Array.isArray(t) ? t.join(' ') : String(t))).join(' '),
+  );
+  const out: Sampled[] = [];
+  for (const target of targets) {
+    const el = page.locator(target).first();
+    if (!(await el.isVisible())) continue;
+    // SVG text is painted with fill, not color; axe can't place it and neither can this
+    if (await el.evaluate((e) => e instanceof SVGElement)) continue;
+    await el.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const info = await el.evaluate((e) => {
+      const s = getComputedStyle(e);
+      const size = parseFloat(s.fontSize);
+      const bold = parseInt(s.fontWeight, 10) >= 700;
+      const m = s.color.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0];
+      return { rgb: m.slice(0, 3), large: size >= 24 || (bold && size >= 18.66) };
+    });
+    await page.addStyleTag({
+      content:
+        '*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;outline:none!important;text-decoration-color:transparent!important;box-shadow:none!important;border-color:transparent!important}',
+    });
+    const box = await el.boundingBox();
+    if (!box || box.width < 2 || box.height < 2) continue;
+    // stay clear of rounded corners, where the parent's background shows through
+    const inset = box.width > 16 && box.height > 16 ? 4 : 0;
+    const clip = { x: box.x + inset, y: box.y + inset, width: box.width - 2 * inset, height: box.height - 2 * inset };
+    const png = await page.screenshot({ clip, animations: 'disabled' });
+    await page.evaluate(() => document.querySelectorAll('style').forEach((s) => s.textContent?.startsWith('*{color:transparent') && s.remove()));
+    const ratio = await page.evaluate(
+      async ({ b64, rgb }) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const c = new OffscreenCanvas(bmp.width, bmp.height);
+        const ctx = c.getContext('2d');
+        if (!ctx) return 0;
+        ctx.drawImage(bmp, 0, 0);
+        const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+        const lin = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        const lum = (r: number, g: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        let min = 1, max = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const l = lum(px[i], px[i + 1], px[i + 2]);
+          if (l < min) min = l;
+          if (l > max) max = l;
+        }
+        const t = lum(rgb[0], rgb[1], rgb[2]);
+        const cr = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        return Math.min(cr(t, min), cr(t, max));
+      },
+      { b64: png.toString('base64'), rgb: info.rgb },
+    );
+    out.push({ target, ratio: Math.round(ratio * 100) / 100, needs: info.large ? 3 : 4.5 });
+  }
+  return out;
+}
+
+test('text axe cannot check (over gradients) still meets AA contrast', async ({ page }, info) => {
+  await presetConsent(page, 'rejected');
+  await page.goto('/');
+  await settle(page);
+  const sampled = await sampleIncompleteContrast(page);
+  info.annotations.push({
+    type: 'sampled contrast',
+    description: sampled.map((s) => `${s.target} ${s.ratio}`).join('; ') || 'nothing to sample',
+  });
+  expect(sampled.filter((s) => s.ratio < s.needs).map((s) => `${s.target}: ${s.ratio}:1, needs ${s.needs}:1`)).toEqual([]);
 });

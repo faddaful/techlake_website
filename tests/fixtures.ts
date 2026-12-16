@@ -10,7 +10,7 @@ const BLOCKED_HOSTS: { label: string; match: (host: string) => boolean }[] = [
   { label: 'google', match: (h) => h === 'doubleclick.net' || h.endsWith('.doubleclick.net') },
   { label: 'google', match: (h) => h === 'googleadservices.com' || h.endsWith('.googleadservices.com') },
   { label: 'tawk', match: (h) => h === 'tawk.to' || h.endsWith('.tawk.to') },
-  // the pre-redesign pages still pull Inter from Google; the redesign self-hosts
+  // fonts are self-hosted now; anything that still asks Google for them is a bug
   { label: 'google-fonts', match: (h) => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com' },
 ];
 
@@ -36,8 +36,29 @@ const CORS = {
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 
-export async function mockWeb3Forms(page: Page, body: Record<string, unknown>): Promise<FormPost[]> {
+export type Web3FormsReply =
+  | { json: Record<string, unknown>; status?: number }
+  | { text: string; status?: number }
+  | { abort: true }
+  // never answers, so the page's own timeout has to fire
+  | { hang: true };
+
+export interface Web3FormsMock {
+  posts: FormPost[];
+  // resolves the next pending reply when the route was set up with `hold`
+  release: () => void;
+}
+
+// Records the field names of each post and answers with `reply`. With `hold`,
+// the reply waits until release() so a test can look at the in-flight state.
+export async function mockWeb3Forms(
+  page: Page,
+  reply: Web3FormsReply,
+  opts: { hold?: boolean } = {},
+): Promise<Web3FormsMock> {
   const posts: FormPost[] = [];
+  let release = () => {};
+  const gate = opts.hold ? new Promise<void>((r) => (release = r)) : Promise.resolve();
   await page.route('https://api.web3forms.com/**', async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') {
@@ -45,37 +66,67 @@ export async function mockWeb3Forms(page: Page, body: Record<string, unknown>): 
       return;
     }
     posts.push({ fields: multipartFieldNames(req), contentType: req.headers()['content-type'] ?? '' });
+    await gate;
+    if ('hang' in reply) return;
+    if ('abort' in reply) {
+      await route.abort('failed');
+      return;
+    }
+    const json = 'json' in reply;
     await route.fulfill({
-      status: 200,
-      headers: { ...CORS, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      status: reply.status ?? 200,
+      headers: { ...CORS, 'content-type': json ? 'application/json' : 'text/html' },
+      body: json ? JSON.stringify(reply.json) : reply.text,
     });
   });
-  return posts;
+  return { posts, release: () => release() };
 }
 
-// Stand-in for Cloudflare's widget: drops a hidden token field into every
-// .cf-turnstile box, which is all the page's own code looks for.
-const TURNSTILE_STUB = `
+// Stand-in for Cloudflare's widget in explicit mode. render(el) puts a hidden
+// token input inside el and returns an id; reset(id) swaps in a fresh token.
+// With withToken=false it renders nothing, like a challenge that hasn't finished.
+function turnstileStub(withToken: boolean): string {
+  return `
 (function () {
-  function inject() {
-    document.querySelectorAll('.cf-turnstile').forEach(function (box) {
-      if (box.querySelector('input[name="cf-turnstile-response"]')) return;
-      var input = document.createElement('input');
+  var widgets = {}, n = 0;
+  function put(el) {
+    if (!${withToken}) return;
+    var input = el.querySelector('input[name="cf-turnstile-response"]');
+    if (!input) {
+      input = document.createElement('input');
       input.type = 'hidden';
       input.name = 'cf-turnstile-response';
-      input.value = 'test-token';
-      box.appendChild(input);
-    });
+      el.appendChild(input);
+    }
+    input.value = 'test-token-' + (++n);
   }
-  window.turnstile = { render: function () { inject(); return 'stub'; }, reset: function () {}, remove: function () {}, getResponse: function () { return 'test-token'; } };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject); else inject();
+  window.__turnstile = { renders: 0, resets: 0, lastOpts: null };
+  window.turnstile = {
+    render: function (el, opts) {
+      if (typeof el === 'string') el = document.querySelector(el);
+      var id = 'stub-' + Object.keys(widgets).length;
+      widgets[id] = el;
+      window.__turnstile.renders++;
+      window.__turnstile.lastOpts = opts ? { hasSitekey: !!opts.sitekey } : null;
+      put(el);
+      return id;
+    },
+    reset: function (id) {
+      window.__turnstile.resets++;
+      var el = widgets[id];
+      if (el) put(el);
+    },
+    remove: function () {},
+    getResponse: function () { return ${withToken} ? 'test-token' : undefined; }
+  };
 })();
 `;
+}
 
-export async function mockTurnstile(page: Page): Promise<void> {
+export async function mockTurnstile(page: Page, opts: { withToken?: boolean } = {}): Promise<void> {
+  const body = turnstileStub(opts.withToken ?? true);
   await page.route('https://challenges.cloudflare.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/javascript', body: TURNSTILE_STUB }),
+    route.fulfill({ status: 200, contentType: 'application/javascript', body }),
   );
 }
 
@@ -102,12 +153,22 @@ export const test = base.extend<{ blocked: BlockedRequest[] }, { mouseInputWorks
       const page = await browser.newPage();
       await page.setContent(
         '<button style="position:absolute;left:40px;top:40px;width:200px;height:60px">probe</button>' +
-          '<script>window.__hit="";document.addEventListener("mousedown",function(e){window.__hit=e.target.tagName})</script>',
+          '<div style="height:2000px"></div><button id="far" style="width:200px;height:60px">far</button><div style="height:2000px"></div>' +
+          '<script>window.__hit="";document.addEventListener("mousedown",function(e){window.__hit=e.target.tagName+(e.target.id||"")})</script>',
       );
+      const hit = () => page.evaluate(() => (window as unknown as { __hit: string }).__hit);
       await page.mouse.click(140, 70);
-      const hit = await page.evaluate(() => (window as unknown as { __hit: string }).__hit);
+      const near = await hit();
+      // the broken build also misses after scrolling, which the first click can't show
+      let far: string;
+      try {
+        await page.locator('#far').click({ timeout: 3000 });
+        far = await hit();
+      } catch {
+        far = 'timeout';
+      }
       await page.close();
-      await use(hit === 'BUTTON');
+      await use(near === 'BUTTON' && far === 'BUTTONfar');
     },
     { scope: 'worker' },
   ],
@@ -144,4 +205,71 @@ export const ALL_URLS = [...TECHLAKE_PAGES, '/cribfin/', '/js/config.php'] as co
 
 export function projectSize(info: { project: { metadata?: Record<string, unknown> } }): string {
   return String(info.project.metadata?.size ?? '');
+}
+
+export function projectBrowser(info: { project: { name: string } }): string {
+  return info.project.name.split('-')[0];
+}
+
+export interface LayoutReport {
+  // px the page can scroll sideways, by scrollWidth and by actually trying
+  scrollWidthOver: number;
+  scrolledX: number;
+  // text that runs past the left or right edge of the viewport
+  cutOff: string[];
+}
+
+// body has overflow-x: clip, so scrollWidth alone can read 0 while text is
+// being cut off at the edge. This also looks for text boxes that cross it.
+export async function layoutReport(page: Page): Promise<LayoutReport> {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const vw = doc.clientWidth;
+    const scrollWidthOver = Math.max(doc.scrollWidth, document.body.scrollWidth) - vw;
+    window.scrollTo(10_000, window.scrollY);
+    const scrolledX = window.scrollX;
+    window.scrollTo(0, window.scrollY);
+
+    const inScroller = (el: Element): boolean => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const o = getComputedStyle(p).overflowX;
+        if (o === 'auto' || o === 'scroll') return true;
+      }
+      return false;
+    };
+
+    const clipped = (el: Element): boolean => {
+      for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        const clip = cs.getPropertyValue('clip');
+        if ((cs.clipPath && cs.clipPath !== 'none') || (clip && clip !== 'auto')) return true;
+      }
+      return false;
+    };
+
+    const cutOff: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const text = (n.textContent ?? '').trim();
+      const el = n.parentElement;
+      if (!text || !el) continue;
+      const s = getComputedStyle(el);
+      if (s.visibility === 'hidden' || s.display === 'none' || el.closest('[aria-hidden="true"], script, style, noscript')) continue;
+      // visually hidden on purpose (skip link until focused, sr-only text)
+      if (clipped(el)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        // fully off screen is a hiding technique (skip link, sr-only), not a cut
+        const offscreen = r.right <= 0 || r.left >= vw;
+        if (!offscreen && (r.left < -1 || r.right > vw + 1) && !inScroller(el)) {
+          const tag = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+          cutOff.push(`${tag} "${text.slice(0, 40)}" x ${Math.round(r.left)}..${Math.round(r.right)} of ${vw}`);
+          break;
+        }
+      }
+    }
+    return { scrollWidthOver, scrolledX, cutOff };
+  });
 }

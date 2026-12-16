@@ -1,5 +1,7 @@
 ---
 import ThirdPartyHead from '../components/ThirdPartyHead.astro';
+import '../styles/fonts.css';
+import '../styles/tokens.css';
 import '../styles/global.css';
 
 interface Props {
@@ -12,19 +14,37 @@ interface Props {
 const { title, description, forms = false, bodyClass } = Astro.props;
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
     <ThirdPartyHead forms={forms} />
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content={description}>
     <slot name="head" />
     <title>{title}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" href="/fonts/archivo-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#020B18">
+    {/* without JS the menu button can't open anything, so phones get the links
+        in a row instead, and the colour swatches (JS only) go. :root lifts these
+        above global.css, which loads after this block */}
+    <noscript><style is:inline>
+        :root .sw{display:none}
+        @media (max-width:760px){
+          :root .top{position:relative;flex-wrap:wrap;row-gap:0}
+          :root .top .menu{display:none}
+          :root .top nav{position:static;visibility:visible;opacity:1;flex-direction:row;flex-wrap:wrap;gap:0 22px;padding:0;width:100%;background:none}
+          :root .top nav a:not(.btn){font:inherit;font-size:var(--fs-ui);padding:11px 0}
+          :root .top nav .btn{display:none}
+          :root .story.still .stage{padding-top:40px}
+          :root main.doc{padding-top:40px}
+        }
+    </style></noscript>
 </head>
 <body class={bodyClass}>
+    <a class="skip btn" href="#main">Skip to content</a>
     <slot />
 </body>
 </html>

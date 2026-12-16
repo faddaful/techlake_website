@@ -47,10 +47,10 @@ async function offendingAnimations(page: Page): Promise<AnimInfo[]> {
 
 // the top block of each page; update these when the redesign renames them
 const HERO: Record<string, string> = {
-  '/': 'header.hero',
-  '/privacy-policy.html': 'section.legal-page',
-  '/terms-and-conditions.html': 'section.legal-page',
-  '/thank-you.html': 'section.thankyou-section',
+  '/': '#story .step',
+  '/privacy-policy.html': 'main#main.doc .doc-head',
+  '/terms-and-conditions.html': 'main#main.doc .doc-head',
+  '/thank-you.html': 'main#main.doc .doc-head',
 };
 
 function heroFor(path: string): string {
@@ -110,34 +110,43 @@ for (const path of TECHLAKE_PAGES) {
   });
 }
 
-// Phase 4 checks. They need the lake hero and GSAP choreography to exist, so
-// they're fixme until then. Turn them on when the scene lands.
-test.describe('Reduced motion, phase 4', () => {
+// These pass on the still page today and are the guard for phase 4: once the
+// lake scene and scroll sequence land, reduced motion must still get all of this.
+test.describe('Reduced motion, still hero', () => {
   test.beforeEach(async ({ page }) => {
     await presetConsent(page, 'rejected');
   });
 
-  test('hero is a still image: two captures a second apart match', async ({ page }) => {
-    test.fixme(true, 'Phase 4: the lake scene must render a still frame (or the static hero) under reduced motion.');
+  test('story stays in its still form and the canvas is hidden from screen readers', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('load');
-    const hero = page.locator('header.hero, .hero').first();
-    const a = await hero.screenshot({ animations: 'allow' });
+    await page.waitForTimeout(500);
+    await expect(page.locator('#story')).toHaveClass(/\bstill\b/);
+    await expect(page.locator('#story')).not.toHaveClass(/\blive\b/);
+    await expect(page.locator('canvas#gl')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  test('first screen is still: two captures a second apart match', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    const a = await page.screenshot({ animations: 'allow' });
     await page.waitForTimeout(1000);
-    const b = await hero.screenshot({ animations: 'allow' });
+    const b = await page.screenshot({ animations: 'allow' });
     expect(a.equals(b)).toBe(true);
   });
 
-  test('no scroll-driven movement: transforms and opacity stay put while scrolling', async ({ page }) => {
-    test.fixme(true, 'Phase 4: GSAP ScrollTrigger must not move, scale or fade anything under reduced motion.');
+  test('no scroll-driven movement: transforms, opacity and clipping stay put while scrolling', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('load');
 
+    // the header's bar colour may change with scroll position; that isn't movement
     const snapshot = () =>
       page.evaluate(() =>
-        [...document.querySelectorAll('body *')].map((el) => {
+        [...document.querySelectorAll('main *')].map((el) => {
           const s = getComputedStyle(el);
-          return `${s.transform}|${s.opacity}|${s.clipPath}`;
+          return `${s.transform}|${s.opacity}|${s.clipPath}|${s.translate}|${s.scale}|${s.rotate}`;
         }),
       );
 
@@ -151,8 +160,7 @@ test.describe('Reduced motion, phase 4', () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  test('scene canvas is not rendering frames', async ({ page }) => {
-    test.fixme(true, 'Phase 4: no requestAnimationFrame loop for the scene under reduced motion.');
+  test('nothing runs a frame loop', async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { __raf: number };
       w.__raf = 0;

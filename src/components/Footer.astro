@@ -1,54 +1,8 @@
 ---
-interface Props {
-  home?: boolean;
-}
-
-const { home = false } = Astro.props;
-const base = home ? '' : '/';
+const year = new Date().getFullYear();
 ---
-<footer class="footer">
-    <div class="container">
-        <div class="footer-grid">
-            <div class="footer-brand">
-                <a href="/" class="logo">
-                    <img src="/images/techlake_logo.png" alt="Techlake">
-                </a>
-                <p>SaaS product design consulting.</p>
-            </div>
-            <div class="footer-links">
-                <h4>Services</h4>
-                <ul>
-                    <li><a href={`${base}#services`}>Product Discovery</a></li>
-                    <li><a href={`${base}#services`}>UX/UI Design</a></li>
-                    <li><a href={`${base}#services`}>MVP Prototyping</a></li>
-                    <li><a href={`${base}#services`}>Design Systems</a></li>
-                </ul>
-            </div>
-            <div class="footer-links">
-                <h4>Products</h4>
-                <ul>
-                    <li><a href="/cribfin/">Cribfin</a></li>
-                </ul>
-            </div>
-            <div class="footer-links">
-                <h4>Company</h4>
-                <ul>
-                    <li><a href={`${base}#about`}>About</a></li>
-                    <li><a href={`${base}#contact`}>Contact</a></li>
-                    {home
-                        ? <li><a href="#" class="js-email-link">info@techlake.co</a></li>
-                        : <li><a href="mailto:info@techlake.co">info@techlake.co</a></li>}
-                    <li><a href="/privacy-policy.html">Privacy Policy</a></li>
-                    <li><a href="/terms-and-conditions.html">Terms &amp; Conditions</a></li>
-                </ul>
-            </div>
-        </div>
-        <div class="footer-bottom">
-            <p>&copy; 2026 Techlake Ltd. All rights reserved.</p>
-            <div class="footer-legal-links">
-                <a href="/privacy-policy.html">Privacy Policy</a>
-                <a href="/terms-and-conditions.html">Terms &amp; Conditions</a>
-            </div>
-        </div>
-    </div>
+<footer class="foot">
+    <span>&copy; {year} Techlake Ltd</span>
+    <a href="/privacy-policy.html">Privacy policy</a>
+    <a href="/terms-and-conditions.html">Terms and conditions</a>
 </footer>

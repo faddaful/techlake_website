@@ -1,8 +1,33 @@
 import type { Page } from '@playwright/test';
-import { test, expect, BROKEN_MOUSE_REASON, mockTurnstile, mockWeb3Forms, presetConsent } from './fixtures';
+import {
+  test,
+  expect,
+  BROKEN_MOUSE_REASON,
+  mockTurnstile,
+  mockWeb3Forms,
+  presetConsent,
+  type Web3FormsReply,
+} from './fixtures';
 
 const SEND_TO = 'AW-17937524967/sOnwCLG1mvQbEOfRo-lC';
 const EXPECTED_FIELDS = ['name', 'email', 'company', 'message', 'subject', 'website_url', 'access_key'];
+
+// word for word from src/scripts/contact.ts
+const MSG = {
+  name: 'Enter your name.',
+  email: 'Enter an email address like you@company.com.',
+  message: 'Tell us a little about the idea.',
+  noToken: 'The security check has not finished. Wait a moment, then send again.',
+  sent: 'Message sent. We will reply within one working day.',
+};
+
+// the fallback address is the one agreed exception allowed in the HTML
+const failText = (email: string) => `Your message was not sent. Try again, or email ${email}.`;
+
+// read from the page so no config.php value is ever written into a test
+async function contactEmail(page: Page): Promise<string> {
+  return String(await page.evaluate("typeof CONTACT_EMAIL === 'string' && CONTACT_EMAIL ? CONTACT_EMAIL : 'info@techlake.co'"));
+}
 
 // counts calls to gtag_report_conversion and conversion events pushed to dataLayer
 async function spyOnConversion(page: Page): Promise<void> {
@@ -36,10 +61,17 @@ async function conversionCounts(page: Page): Promise<{ calls: number; events: nu
 }
 
 async function fillValid(page: Page): Promise<void> {
-  await page.fill('#contact-name', 'Test Person');
-  await page.fill('#contact-email', 'test@example.com');
-  await page.fill('#contact-company', 'Example Ltd');
-  await page.fill('#contact-message', 'Automated test message. Please ignore.');
+  await page.fill('#nm', 'Test Person');
+  await page.fill('#em', 'test@example.com');
+  await page.fill('#co', 'Example Ltd');
+  await page.fill('#ms', 'Automated test message. Please ignore.');
+}
+
+// Turnstile loads after `load` at idle, capped at 2s. Wait for the stub's token.
+async function openForm(page: Page): Promise<void> {
+  await page.goto('/#contact');
+  await expect(page.locator('#ts input[name="cf-turnstile-response"]')).toHaveCount(1, { timeout: 10_000 });
+  await spyOnConversion(page);
 }
 
 test.describe('Contact form', () => {
@@ -48,47 +80,85 @@ test.describe('Contact form', () => {
     await presetConsent(page, 'rejected');
   });
 
-  test('empty submit shows all three errors', async ({ page }) => {
+  test('form is set up for inline, announced errors', async ({ page }) => {
     await page.goto('/#contact');
-    await page.click('#mainFormBtn');
-    await expect(page.locator('#name-error')).toBeVisible();
-    await expect(page.locator('#email-error')).toBeVisible();
-    await expect(page.locator('#message-error')).toBeVisible();
+    await expect(page.locator('form#form')).toHaveAttribute('novalidate', '');
+    for (const [field, err] of [['#nm', 'e1'], ['#em', 'e2'], ['#ms', 'e3']]) {
+      await expect(page.locator(`#${err}`)).toHaveAttribute('role', 'alert');
+      await expect(page.locator(`#${err}`)).toHaveText('');
+      await expect(page.locator(field)).toHaveAttribute('aria-describedby', err);
+    }
+    await expect(page.locator('#said')).toHaveAttribute('role', 'status');
+    await expect(page.locator('#send')).toHaveText('Send message');
+    await expect(page.locator('#send')).toHaveAttribute('type', 'submit');
+    await expect(page.locator('input[name="subject"][type="hidden"]')).toHaveCount(1);
+    await expect(page.locator('#website_url[name="website_url"]')).toHaveCount(1);
   });
 
-  test('bad email shows only the email error', async ({ page }) => {
-    await page.goto('/#contact');
-    await page.fill('#contact-name', 'Test Person');
-    await page.fill('#contact-email', 'not-an-email');
-    await page.fill('#contact-message', 'Hello');
-    await page.click('#mainFormBtn');
-    await expect(page.locator('#email-error')).toBeVisible();
-    await expect(page.locator('#name-error')).toBeHidden();
-    await expect(page.locator('#message-error')).toBeHidden();
-  });
-
-  test('successful submission posts the right fields and fires the conversion once', async ({ page }) => {
-    const posts = await mockWeb3Forms(page, { success: true, message: 'mocked' });
-    await mockTurnstile(page);
+  test('empty submit shows all three errors, marks fields invalid and focuses the first', async ({ page }) => {
+    const { posts } = await mockWeb3Forms(page, { json: { success: true } });
     const dialogs: string[] = [];
-    page.on('dialog', async (d) => {
+    page.on('dialog', (d) => {
       dialogs.push(d.message());
-      await d.dismiss();
+      void d.dismiss();
     });
-
     await page.goto('/#contact');
-    await expect(page.locator('.cf-turnstile input[name="cf-turnstile-response"]')).toHaveCount(1);
-    await spyOnConversion(page);
+    await page.click('#send');
+    await expect(page.locator('#e1')).toHaveText(MSG.name);
+    await expect(page.locator('#e2')).toHaveText(MSG.email);
+    await expect(page.locator('#e3')).toHaveText(MSG.message);
+    for (const f of ['#nm', '#em', '#ms']) await expect(page.locator(f)).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#nm')).toBeFocused();
+    expect(posts).toHaveLength(0);
+    expect(dialogs).toEqual([]);
+  });
+
+  test('bad email shows only the email error, and errors clear once fixed', async ({ page }) => {
+    await page.goto('/#contact');
+    await page.fill('#nm', 'Test Person');
+    await page.fill('#em', 'not-an-email');
+    await page.fill('#ms', 'Hello');
+    await page.click('#send');
+    await expect(page.locator('#e2')).toHaveText(MSG.email);
+    await expect(page.locator('#e1')).toHaveText('');
+    await expect(page.locator('#e3')).toHaveText('');
+    await expect(page.locator('#em')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#nm')).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.locator('#em')).toBeFocused();
+
+    // no token yet is fine here: the next message proves validation passed
+    await page.fill('#em', 'test@example.com');
+    await page.click('#send');
+    await expect(page.locator('#e2')).toHaveText('');
+    await expect(page.locator('#em')).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  test('successful submission posts the right fields and fires the conversion once, after the reply', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { json: { success: true, message: 'mocked' } }, { hold: true });
+    await mockTurnstile(page);
+    await openForm(page);
+
+    const opts = await page.evaluate(() => (window as unknown as { __turnstile: { lastOpts: unknown } }).__turnstile.lastOpts);
+    expect(opts, 'turnstile.render gets a sitekey').toEqual({ hasSitekey: true });
 
     await fillValid(page);
-    await page.click('#mainFormBtn');
+    await page.click('#send');
 
-    await expect(page.locator('.contact-form-card .form-success')).toBeVisible();
-    await expect(page.locator('.contact-form-card')).toContainText('Message sent');
-    await expect(page.locator('#mainContactForm')).toHaveCount(0);
+    // in flight: button says Sending, is disabled, no conversion yet
+    await expect(page.locator('#send')).toHaveText('Sending');
+    await expect(page.locator('#send')).toBeDisabled();
+    await expect.poll(() => mock.posts.length).toBe(1);
+    expect((await conversionCounts(page)).calls).toBe(0);
 
-    expect(posts).toHaveLength(1);
-    const fields = posts[0].fields;
+    mock.release();
+    await expect(page.locator('#said')).toHaveText(MSG.sent);
+    await expect(page.locator('#said')).not.toHaveClass(/\bbad\b/);
+    await expect(page.locator('#send')).toHaveText('Send message');
+    await expect(page.locator('#send')).toBeEnabled();
+    await expect(page.locator('#nm')).toHaveValue('');
+    await expect(page.locator('#ms')).toHaveValue('');
+
+    const fields = mock.posts[0].fields;
     for (const f of EXPECTED_FIELDS) expect(fields, `posted body should include ${f}`).toContain(f);
     expect(fields).not.toContain('cf-turnstile-response');
 
@@ -96,32 +166,128 @@ test.describe('Contact form', () => {
     expect(counts.calls).toBe(1);
     expect(counts.events).toBe(1);
     expect(counts.sendTo).toEqual([SEND_TO]);
-    expect(dialogs).toEqual([]);
+
+    // the widget is reset so a second message gets a fresh token
+    const resets = await page.evaluate(() => (window as unknown as { __turnstile: { resets: number } }).__turnstile.resets);
+    expect(resets).toBeGreaterThanOrEqual(1);
   });
 
-  test('failed submission does not fire the conversion and resets the button', async ({ page }) => {
-    const posts = await mockWeb3Forms(page, { success: false, message: 'mocked failure' });
+  test('a double submit posts once and converts once', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { json: { success: true } }, { hold: true });
     await mockTurnstile(page);
-    const dialog = page.waitForEvent('dialog');
-    page.on('dialog', (d) => d.dismiss());
-
-    await page.goto('/#contact');
-    await expect(page.locator('.cf-turnstile input[name="cf-turnstile-response"]')).toHaveCount(1);
-    await spyOnConversion(page);
-
+    await openForm(page);
     await fillValid(page);
-    await page.click('#mainFormBtn');
-    await dialog;
+    await page.evaluate(() => {
+      const f = document.getElementById('form') as HTMLFormElement;
+      f.requestSubmit();
+      f.requestSubmit();
+    });
+    await expect.poll(() => mock.posts.length).toBe(1);
+    mock.release();
+    await expect(page.locator('#said')).toHaveText(MSG.sent);
+    await page.waitForTimeout(300);
+    expect(mock.posts).toHaveLength(1);
+    expect((await conversionCounts(page)).calls).toBe(1);
+  });
 
-    expect(posts).toHaveLength(1);
-    const btn = page.locator('#mainFormBtn');
-    await expect(btn).toBeEnabled();
-    await expect(btn).toHaveText('Send message');
-    await expect(page.locator('#mainContactForm')).toBeVisible();
-    await expect(page.locator('.form-success')).toHaveCount(0);
+  const failures: [string, Web3FormsReply][] = [
+    ['success:false', { json: { success: false, message: 'mocked failure' } }],
+    ['HTTP 500', { json: { success: false }, status: 500 }],
+    ['a non-JSON reply', { text: '<html>oops</html>' }],
+    ['a network error', { abort: true }],
+  ];
 
-    const counts = await conversionCounts(page);
-    expect(counts.calls).toBe(0);
-    expect(counts.events).toBe(0);
+  for (const [label, reply] of failures) {
+    test(`${label} shows the failure message, keeps the input and does not convert`, async ({ page }) => {
+      const mock = await mockWeb3Forms(page, reply);
+      await mockTurnstile(page);
+      await openForm(page);
+      await fillValid(page);
+      await page.click('#send');
+
+      await expect(page.locator('#said')).toHaveText(failText(await contactEmail(page)));
+      await expect(page.locator('#said')).toHaveClass(/\bbad\b/);
+      await expect(page.locator('#send')).toHaveText('Send message');
+      await expect(page.locator('#send')).toBeEnabled();
+      await expect(page.locator('#nm')).toHaveValue('Test Person');
+      expect(mock.posts).toHaveLength(1);
+      expect(mock.posts[0].fields).not.toContain('cf-turnstile-response');
+      expect(await conversionCounts(page)).toMatchObject({ calls: 0, events: 0 });
+    });
+  }
+
+  test('no reply within 20s counts as a failure', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { hang: true });
+    await mockTurnstile(page);
+    await openForm(page);
+    // fake timers from here on, so the page's 20s abort can be skipped ahead
+    await page.clock.install();
+    await fillValid(page);
+    await page.click('#send');
+    await expect.poll(() => mock.posts.length).toBe(1);
+    await expect(page.locator('#send')).toHaveText('Sending');
+
+    await page.clock.runFor(19_000);
+    await expect(page.locator('#send')).toHaveText('Sending');
+    await page.clock.runFor(1_500);
+    await expect(page.locator('#said')).toHaveText(failText(await contactEmail(page)));
+    await expect(page.locator('#send')).toBeEnabled();
+    expect(await conversionCounts(page)).toMatchObject({ calls: 0, events: 0 });
+  });
+
+  test('no Turnstile token: asks to wait, posts nothing', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { json: { success: true } });
+    await mockTurnstile(page, { withToken: false });
+    await page.goto('/#contact');
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __turnstile?: { renders: number } }).__turnstile?.renders ?? 0))
+      .toBe(1);
+    await spyOnConversion(page);
+    await fillValid(page);
+    await page.click('#send');
+    await expect(page.locator('#said')).toHaveText(MSG.noToken);
+    await expect(page.locator('#said')).toHaveClass(/\bbad\b/);
+    expect(mock.posts).toHaveLength(0);
+    expect((await conversionCounts(page)).calls).toBe(0);
+  });
+
+  test('honeypot filled: shows the normal success message and posts nothing', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { json: { success: true } });
+    await mockTurnstile(page);
+    await openForm(page);
+    await fillValid(page);
+    await page.evaluate(() => {
+      (document.getElementById('website_url') as HTMLInputElement).value = 'http://spam.example';
+    });
+    await page.click('#send');
+    await expect(page.locator('#said')).toHaveText(MSG.sent);
+    await page.waitForTimeout(300);
+    expect(mock.posts).toHaveLength(0);
+    expect((await conversionCounts(page)).calls).toBe(0);
+  });
+
+  test('missing TECHLAKE_FORM_KEY fails without posting', async ({ page }) => {
+    // a config with no form key; the address is a placeholder, not a real value
+    await page.route('**/js/config.php', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: 'const CONTACT_EMAIL = "test@example.com";' }),
+    );
+    const mock = await mockWeb3Forms(page, { json: { success: true } });
+    await mockTurnstile(page);
+    await openForm(page);
+    await fillValid(page);
+    await page.click('#send');
+    await expect(page.locator('#said')).toHaveText(failText('test@example.com'));
+    await expect(page.locator('#said')).toHaveClass(/\bbad\b/);
+    expect(mock.posts).toHaveLength(0);
+    expect((await conversionCounts(page)).calls).toBe(0);
+  });
+
+  test('the contact email link swaps to CONTACT_EMAIL', async ({ page }) => {
+    await page.goto('/#contact');
+    const email = String(await page.evaluate("typeof CONTACT_EMAIL === 'string' ? CONTACT_EMAIL : ''"));
+    expect(email, 'config.php should define CONTACT_EMAIL').not.toBe('');
+    const link = page.locator('#contact a.js-email-link');
+    await expect(link).toHaveAttribute('href', `mailto:${email}`);
+    await expect(link).toHaveText(email);
   });
 });

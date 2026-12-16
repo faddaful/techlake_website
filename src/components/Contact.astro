@@ -1,33 +1,12 @@
 ---
 import ContactForm from './ContactForm.astro';
 ---
-<section id="contact" class="contact-section">
-    <div class="container">
-        <div class="contact-grid">
-            <div class="contact-info">
-                <span class="section-label">Get in touch</span>
-                <h2>Start a conversation</h2>
-                <p class="section-subtitle">Tell us what you are building. We will be in touch within one working day.</p>
-                <div class="contact-detail">
-                    <div class="contact-detail-icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                    </div>
-                    <div>
-                        <h4>Email</h4>
-                        <a href="#" class="js-email-link" id="contact-email-link">info@techlake.co</a>
-                    </div>
-                </div>
-                <div class="contact-detail">
-                    <div class="contact-detail-icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                    </div>
-                    <div>
-                        <h4>Location</h4>
-                        <p>London, United Kingdom</p>
-                    </div>
-                </div>
-            </div>
-            <ContactForm />
-        </div>
+<section class="talk" id="contact">
+    <div>
+        <h2>Tell us what you're building.</h2>
+        <p>We'll be in touch within one working day.</p>
+        <p><a href="mailto:info@techlake.co" class="js-email-link">info@techlake.co</a></p>
+        <p>Dubai, Dublin, Lagos, London, Nairobi</p>
     </div>
+    <ContactForm />
 </section>

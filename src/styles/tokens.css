@@ -1,0 +1,162 @@
+/*
+  Techlake design tokens. Every design value lives here; components use the names, not raw values.
+  Load order: fonts.css, tokens.css, global.css.
+*/
+:root {
+  color-scheme: dark;
+
+  /* ---- palette, from the logo ---- */
+  --abyss: #020B18;          /* page background */
+  --deep: #061A33;           /* raised surfaces, top of the closing gradient */
+  --navy: #003060;           /* logo navy, large fills */
+  --current: #0078C0;        /* lines and wireframe. Never body text on dark: 4.18:1 */
+  --signal: #00C0C0;         /* calls to action, focus, live points. Keep it scarce */
+  --foam: #E6F4F6;           /* main text, headings */
+  --mist: #9DB6C3;           /* secondary text: notes, footer */
+
+  /* ---- supporting colours ---- */
+  --text-lead: #C6D8DF;      /* lead paragraphs on dark */
+  --on-signal: #001111;      /* text on a --signal button */
+  --signal-hover: #5FE0DE;   /* button hover, form success message */
+  --error: #FFB3A1;          /* inline errors and invalid borders */
+  --line-input: #54758C;     /* input borders, 3:1 against --abyss and --deep */
+  --line: #9DB6C333;         /* hairlines: footer rule. Decorative */
+  --line-soft: #9DB6C34D;    /* jump bar track. Decorative */
+  --line-strong: #9DB6C3AB;  /* swatch ring, ghost button edge. 3:1 on every stage colour */
+  --bar: #020B18E8;          /* fixed header once scrolled */
+  --lake-glow: #0A3557;      /* lightest band of the stage gradient */
+  --lake-under: #03152A;     /* just under the waterline */
+  --stage-bg: linear-gradient(var(--abyss) 20%, var(--lake-glow) 56%, var(--lake-under) 57%, var(--abyss));
+  --end-bg: linear-gradient(var(--deep), var(--abyss));
+  --logo-from: #2F9BE0;
+  --logo-to: #14E0D2;
+
+  /* ---- product brands, scoped by name. Only used inside their own sections ---- */
+  --cribfin-evergreen: #0B3B2E;
+  --cribfin-ivory: #F3EDDF;
+  --cribfin-text: #DCDCCB;
+  --cribfin-amber: #E8A63D;
+  --cribfin-amber-hover: #F3BD62;
+  --cribfin-ink: #082C22;
+  --cribfin-hill: #0F4A38;
+  --cribfin-wall: #E0D7C1;
+  --cribfin-rule: #F3EDDF33;
+
+  --mectek-paper: #F6F8F7;
+  --mectek-ink: #10202B;
+  --mectek-text: #3B4B56;
+  --mectek-teal: #0B6B63;
+  --mectek-teal-hover: #08534D;
+  --mectek-teal-dark: #095850;
+  --mectek-amber: #F2A516;
+  --mectek-amber-dark: #CF8A0B;
+  --mectek-steel: #CBD8D5;
+  --mectek-steel-dark: #9DB3AE;
+  --mectek-rule: #10202B2B;
+
+  /* ---- sample app "Fieldnote" ---- */
+  --app-blue: #0078C0;       /* default --app */
+  --app-green: #0B7A6B;
+  --app-red: #B5412F;
+  --app-paper: #FFFFFF;
+  --app-frame: 236 245 247;  /* rgb triplet, the frame fades in with alpha */
+  --app-ink: #0D2233;        /* body text, nav panel, focus ring inside the app */
+  --app-muted: #4C6373;
+  --app-nav-text: #D7E6EC;
+  --app-hover: #EDF5F7;
+  --app-line: #8196A3;       /* unticked checkbox ring and inactive chart bars, 3.08:1 on white */
+  --app-track: #DDE9ED;      /* progress ring track. Decorative, the count is in text */
+  --app-swatch-edge: #07182B;
+
+  /* ---- type ---- */
+  --font-sans: "Archivo", "Archivo Fallback", Arial, system-ui, sans-serif;
+  --font-display: "Archivo", "Archivo Wide Fallback", Arial, system-ui, sans-serif;
+
+  --wdth-body: 100%;
+  --wdth-ui: 115%;           /* progress count in the sample app */
+  --wdth-logo: 118%;
+  --wdth-display: 125%;
+
+  --wght-body: 400;
+  --wght-label: 550;         /* form labels, cluster labels */
+  --wght-display: 560;
+  --wght-strong: 600;        /* buttons, list terms */
+  --wght-logo: 620;
+
+  --fs-h1: clamp(33px, 4.7vw, 72px);
+  --fs-h2: clamp(29px, 3.5vw, 54px);
+  --fs-h-short: 25px;        /* h1 and h2 on short phones and phone landscape */
+  --fs-menu: 30px;           /* mobile menu links */
+  --fs-about: clamp(20px, 2vw, 28px);
+  --fs-lead: clamp(17px, 1.3vw, 20px);
+  --fs-cluster: clamp(15px, 1.3vw, 19px);
+  --fs-logo: 19px;
+  --fs-body: 17px;           /* also every input, so iOS never zooms */
+  --fs-lead-phone: 16.5px;
+  --fs-ui: 16px;             /* nav links, header button */
+  --fs-small: 15px;          /* footer, errors, jump bar */
+  --fs-note: 14px;           /* sample app note, tags, mock body */
+  --fs-micro: 13px;          /* mock secondary text only */
+
+  --lh-body: 1.55;
+  --lh-lead-phone: 1.45;
+  --lh-about: 1.4;
+  --lh-display: 1.04;
+  --track-display: -0.025em;
+  --track-logo: -0.01em;
+  --measure: 60ch;
+  --measure-lead: 46ch;
+
+  /* ---- space ---- */
+  --gut: max(5vw, 18px);
+  --header-h: 72px;          /* 12 + 48 + 12, also the scroll-padding-top */
+  --section-y: clamp(64px, 9vw, 140px);
+  --end-y: clamp(72px, 9vw, 140px);
+  --talk-gap: clamp(36px, 7vw, 110px);
+  --talk-top: clamp(84px, 11vw, 170px);
+  --footer-top: clamp(72px, 9vw, 130px);
+  --space-1: 6px;
+  --space-2: 12px;
+  --space-3: 20px;
+  --space-4: 30px;
+  --space-5: 64px;
+
+  /* ---- shape ---- */
+  --radius: 4px;             /* buttons, inputs, app rows */
+  --radius-part: 6px;
+  --radius-frame: 10px;
+  --radius-bar: 3px;
+
+  /* ---- targets ---- */
+  --target-min: 24px;        /* small controls, WCAG 2.2 */
+  --target: 44px;            /* nav links, header button, jump bar */
+  --target-btn: 50px;        /* main buttons, app rows */
+  --target-field: 52px;      /* inputs, mobile menu button */
+
+  /* ---- focus ---- */
+  --focus-width: 2px;
+  --focus-offset: 3px;
+  --focus-color: var(--signal);
+  --focus-ring: var(--focus-width) solid var(--focus-color);
+
+  /* ---- motion: one family. Water with weight: quick to leave, slow to settle ---- */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-quick: 0.25s;        /* menu fade, button colour */
+  --dur-base: 0.4s;          /* header background, chart bars */
+  --dur-slow: 0.5s;          /* progress ring */
+  --scroll-damp: 110ms;      /* time constant the scene uses to follow the scroll */
+
+  /* ---- layers ---- */
+  --z-content: 2;
+  --z-header: 20;
+  --z-cookie: 30;
+
+  /*
+    Breakpoints. Custom properties can't go in @media, so these are the reference values:
+    phone      max-width: 760px        (desktop from 761px)
+    products   max-width: 860px        (Cribfin and Mectek stack)
+    short      max-width: 760px and max-height: 700px
+    landscape  max-height: 520px and min-width: 600px
+    tablet     min-width: 761px and orientation: portrait
+  */
+}
