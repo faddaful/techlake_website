@@ -273,3 +273,73 @@ export async function layoutReport(page: Page): Promise<LayoutReport> {
     return { scrollWidthOver, scrolledX, cutOff };
   });
 }
+
+// ---------- home page story (the lake scene and its scroll sequence) ----------
+
+export type StoryMode = 'still' | 'wait' | 'live';
+
+// progress at which each services stage is fully in view; matches data-go in Story.astro
+export const STAGES = { hero: 0, discovery: 0.25, design: 0.46, prototype: 0.65, system: 0.92 } as const;
+
+export async function storyMode(page: Page): Promise<StoryMode> {
+  return page.evaluate(() => {
+    const c = document.getElementById('story')?.classList;
+    return c?.contains('live') ? 'live' : c?.contains('wait') ? 'wait' : 'still';
+  });
+}
+
+// waits out "wait": the scene loads after load + idle, and the 6s safety net
+// puts still back if it never does
+export async function settleStory(page: Page, timeout = 12_000): Promise<StoryMode> {
+  await expect.poll(() => storyMode(page), { timeout, message: 'story never left wait' }).not.toBe('wait');
+  return storyMode(page);
+}
+
+// whether this browser build gives a page a WebGL context at all
+export async function webglAvailable(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    try {
+      return !!document.createElement('canvas').getContext('webgl');
+    } catch {
+      return false;
+    }
+  });
+}
+
+export const NO_WEBGL_REASON = 'this headless browser build has no WebGL, so the page correctly stays still; the still path is covered elsewhere';
+
+// story progress the scroll position asks for, worked out the way motion.ts does
+export async function storyProgress(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const story = document.getElementById('story') as HTMLElement;
+    const stage = document.getElementById('stage') as HTMLElement;
+    const top0 = story.getBoundingClientRect().top + scrollY;
+    const range = Math.max(1, story.offsetHeight - stage.offsetHeight);
+    return Math.min(1, Math.max(0, (scrollY - top0) / range));
+  });
+}
+
+// jumps straight to a point in the story; no smooth scroll
+export async function scrollStoryTo(page: Page, v: number): Promise<void> {
+  await page.evaluate((v) => {
+    const story = document.getElementById('story') as HTMLElement;
+    const stage = document.getElementById('stage') as HTMLElement;
+    const top0 = story.getBoundingClientRect().top + scrollY;
+    const range = Math.max(1, story.offsetHeight - stage.offsetHeight);
+    scrollTo({ top: top0 + v * range, behavior: 'instant' });
+  }, v);
+}
+
+// gets the sample app usable in whichever mode the story ended up in: in the
+// scroll story it only becomes usable at the Prototype stage, when it drops inert
+export async function reachSampleApp(page: Page, stage: 'prototype' | 'system' = 'prototype'): Promise<StoryMode> {
+  const mode = await settleStory(page);
+  const mock = page.locator('#mock');
+  if (mode === 'still') {
+    await (stage === 'system' ? page.locator('#sw') : mock).scrollIntoViewIfNeeded();
+  } else {
+    await scrollStoryTo(page, STAGES[stage]);
+  }
+  await expect.poll(() => mock.evaluate((el) => (el as HTMLElement).inert), { message: '#mock still inert' }).toBe(false);
+  return mode;
+}

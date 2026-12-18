@@ -1,19 +1,8 @@
----
-interface Props {
-  // home and the other pages word the banner text slightly differently today
-  variant?: 'home' | 'default';
-}
-
-const { variant = 'default' } = Astro.props;
-const home = variant === 'home';
----
 {/* consent.ts shows it by adding .active. Not a dialog: the page stays usable. */}
 <section id="cookieOverlay" aria-labelledby="cookie-h">
     <div>
         <h2 id="cookie-h" class="cookie-h">We value your privacy</h2>
-        {home
-            ? <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>
-            : <p>We use cookies to provide live chat support and improve your experience. Strictly necessary cookies are always active. You can accept or reject optional cookies. See our <a href="/privacy-policy.html">Privacy Policy</a> for details.</p>}
+        <p>We'd like to load Google Ads, to measure which of our ads work, and Tawk.to, for live chat. Both set cookies. If you reject them, they don't load at all. You can change your mind any time from "Cookie settings" at the bottom of each page. <a href="/privacy-policy.html">Privacy policy</a></p>
     </div>
     <div class="cookie-actions">
         <button type="button" id="cookieAccept">Accept all</button>

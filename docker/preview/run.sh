@@ -7,15 +7,18 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIST="$ROOT/dist"
-NAME=techlake-preview
+# PREVIEW_NAME + PREVIEW_PORT let several previews run side by side; each run
+# replaces only the container with its own name
+NAME="${PREVIEW_NAME:-techlake-preview}"
 PORT="${PREVIEW_PORT:-8080}"
+IMAGE=techlake-preview
 
 if [ ! -f "$DIST/index.html" ]; then
   echo "dist/ is missing or empty. Run: npm run build" >&2
   exit 1
 fi
 
-docker build -q -t "$NAME" "$ROOT/docker/preview" >/dev/null
+docker build -q -t "$IMAGE" "$ROOT/docker/preview" >/dev/null
 
 # a crashed or SIGKILLed earlier run can leave the name taken
 docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -35,7 +38,7 @@ trap 'cleanup $?' EXIT
 # gets killed after 10s; TERM shuts Apache down straight away
 docker run -d --rm --name "$NAME" --stop-signal TERM \
   -p "0.0.0.0:$PORT:80" \
-  "$NAME" >/dev/null
+  "$IMAGE" >/dev/null
 
 # inode + mtime + size of every file: astro build recreates every file, so any
 # rebuild changes this even when the content is byte-identical

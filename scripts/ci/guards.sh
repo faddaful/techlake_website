@@ -31,9 +31,10 @@ have_dist() {
 # NUL-separated list of source files, so paths with spaces survive
 source_files() { git ls-files -z --cached --others --exclude-standard; }
 
-# Web3Forms keys are UUIDs. PHP is left out on purpose: js/config.php holds
-# fallback values until they move fully into .env.
-SCAN_EXT='\.(html|js|mjs|cjs|css|ts|astro)$'
+# Web3Forms keys are UUIDs. PHP is in now that js/config.php reads only .env,
+# and .env.example because it ships to the web root. Images are left out, their
+# bytes can match by chance.
+SCAN_EXT='(\.(html|js|mjs|cjs|css|ts|astro|php)|(^|/)\.env\.example)$'
 
 grep_source() {
   # $1 = extended regex. Prints file:line:match for source files with a scanned extension.
@@ -41,7 +42,8 @@ grep_source() {
 }
 
 grep_dist() {
-  find "$DIST" -type f \( -name '*.html' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.css' \) \
+  find "$DIST" -type f \( -name '*.html' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.css' \
+    -o -name '*.php' -o -name .env.example \) \
     -print0 | xargs -0 -r grep -nEiH -- "$1" 2>/dev/null || true
 }
 
@@ -49,7 +51,7 @@ guard_required_files() {
   echo "==> Required source files"
   local f
   for f in \
-    public/.htaccess public/.env.example public/env-loader.php public/form-handler.php \
+    public/.htaccess public/.env.example public/env-loader.php \
     public/js/config.php public/cribfin/index.html public/cribfin/style.css \
     src/pages/index.astro src/pages/privacy-policy.astro \
     src/pages/terms-and-conditions.astro src/pages/thank-you.astro \
@@ -64,7 +66,7 @@ guard_dist_contents() {
   local f
   # every live URL plus the files that make the server safe to run
   for f in \
-    .htaccess env-loader.php js/config.php form-handler.php \
+    .htaccess env-loader.php js/config.php \
     index.html privacy-policy.html terms-and-conditions.html thank-you.html \
     cribfin/index.html cribfin/style.css; do
     if [ -f "$DIST/$f" ]; then ok "dist/$f"; else err "dist/$f missing"; fi
@@ -73,6 +75,25 @@ guard_dist_contents() {
   # so shipping any of them would overwrite the live copy.
   for f in .env deploy.php deploy.log .rate-limit tawk-tickets.log .login_attempts.json js/config.js; do
     if [ -e "$DIST/$f" ]; then err "dist/$f must never be shipped"; fi
+  done
+}
+
+# Removed on purpose. Each one took input from the web or exposed internals,
+# so bringing one back by accident (a restore, a merge from main) must fail.
+RETIRED='form-handler.php'
+
+guard_retired_files() {
+  echo "==> Retired files stay gone"
+  local name hits
+  for name in $RETIRED; do
+    hits="$( { find . -path ./node_modules -prune -o -path ./.git -prune -o -path ./dist -prune \
+                -o -type f -name "$name" -print; \
+              git ls-files | grep -E "(^|/)${name//./\\.}$" || true; } | sort -u)"
+    if [ -n "$hits" ]; then err "$name is back in the source:"; echo "$hits"; else ok "$name not in the source"; fi
+    if have_dist; then
+      hits="$(find "$DIST" -name "$name" -print)"
+      if [ -n "$hits" ]; then err "$name found in dist/:"; echo "$hits"; else ok "$name not in dist/"; fi
+    fi
   done
 }
 
@@ -118,7 +139,7 @@ guard_no_ibraheem() {
 }
 
 guard_uuid_keys() {
-  echo "==> No hardcoded UUID keys in HTML, JS, TS, Astro or CSS"
+  echo "==> No hardcoded UUID keys in HTML, JS, TS, Astro, CSS, PHP or .env.example"
   local re='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   local hits
   hits="$(grep_source "$re")"
@@ -166,12 +187,13 @@ guard_php_syntax() {
   fi
 }
 
-ALL="required-files dist-contents untracked-secrets markdown no-ibraheem uuid-keys placeholder-phone php-syntax"
+ALL="required-files dist-contents retired-files untracked-secrets markdown no-ibraheem uuid-keys placeholder-phone php-syntax"
 
 run() {
   case "$1" in
     required-files) guard_required_files ;;
     dist-contents) guard_dist_contents ;;
+    retired-files) guard_retired_files ;;
     untracked-secrets) guard_untracked_secrets ;;
     markdown) guard_markdown ;;
     no-ibraheem) guard_no_ibraheem ;;

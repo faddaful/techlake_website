@@ -1,13 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17937524967"></script>
+    <!-- Google tag (gtag.js), only after cookie consent, shared with the main site -->
     <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'AW-17937524967');
+      function loadGoogleAds() {
+        if (window.gtag) return;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){dataLayer.push(arguments);};
+        gtag('js', new Date());
+        gtag('config', 'AW-17937524967');
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=AW-17937524967';
+        document.head.appendChild(s);
+      }
+      try { if (localStorage.getItem('cookie_consent') === 'accepted') loadGoogleAds(); } catch (e) {}
     </script>
 
     <meta charset="UTF-8">
@@ -649,6 +656,7 @@
             localStorage.setItem('cookie_consent', 'accepted');
             document.getElementById('cfCookieOverlay').classList.remove('active');
             loadTawkTo();
+            loadGoogleAds();
         });
         document.getElementById('cfCookieReject').addEventListener('click', function() {
             localStorage.setItem('cookie_consent', 'rejected');

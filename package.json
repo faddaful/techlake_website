@@ -15,7 +15,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "sh docker/preview/run.sh",
-    "preview:stop": "docker stop techlake-preview",
+    "preview:stop": "sh docker/preview/stop.sh",
     "check": "astro check && eslint . && npm run build && npm run lint:html && npm run lint:php",
     "lint:html": "htmlhint --config .htmlhintrc \"dist/**/*.html\"",
     "lint:php": "sh docker/php-lint.sh",

@@ -149,8 +149,12 @@ img, svg { display: block; }
   .top nav .btn { min-height: var(--target); margin-top: 8px; }
 }
 
-/* ---------- story: live layout (phase 4 switches .still to .live) ---------- */
+/* ---------- story: scrolling layout (.wait while the scene loads, then .live) ---------- */
 .story { position: relative; height: 680svh; }
+/* phones get a shorter sequence; motion.ts uses the same query */
+@media (max-width: 760px), (max-height: 520px) {
+  .story { height: 480svh; }
+}
 .stage {
   position: sticky;
   top: 0;
@@ -159,7 +163,9 @@ img, svg { display: block; }
   overflow: hidden;
   background: var(--stage-bg);
 }
-#gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* fades in over the stage gradient, so the first frame never flashes */
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity var(--dur-reveal) var(--ease); }
+.live #gl { opacity: 1; }
 .step {
   position: absolute;
   left: var(--gut);
@@ -173,7 +179,8 @@ img, svg { display: block; }
 .step:first-of-type p { max-width: 44ch; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 .step .note { margin-top: 14px; font-size: var(--fs-note); color: var(--mist); }
-.live .step { opacity: 0; pointer-events: none; }
+/* only the hero shows until motion.ts takes over */
+:is(.live, .wait) .step:not(:first-of-type) { opacity: 0; pointer-events: none; }
 
 .cl {
   position: absolute;
@@ -196,6 +203,10 @@ img, svg { display: block; }
   gap: 12px;
   opacity: 0;
 }
+/* it sits where the cookie banner is, so it steps aside until the banner is answered */
+body:has(#cookieOverlay.active) .jump { visibility: hidden; }
+/* keyboard users reach the bar before it has faded in; show it while it has focus */
+.jump:focus-within { opacity: 1 !important; pointer-events: auto !important; }
 .jump button {
   --k: 0;
   position: relative;
@@ -414,49 +425,124 @@ img, svg { display: block; }
   .sw { margin-top: 12px; }
   .step .note { margin-top: 8px; }
 }
-/* short phones and landscape only tighten the live stage; still mode keeps the phone layout */
+/* short phones and landscape only tighten the scrolling stage; still mode keeps the phone layout */
 @media (max-width: 760px) and (max-height: 700px) {
-  .live h1, .live h2 { font-size: var(--fs-h-short); }
-  .live .step p { margin-top: 9px; font-size: var(--fs-small); line-height: 1.4; }
-  .live .step:first-of-type { top: 80px; }
-  .live .row { margin-top: 14px; }
-  .live .row .alt { display: none; }
-  .live .mock { top: 70px; height: 36%; }
-  .live .stage::after { top: 49%; }
-  .live .step { bottom: 72px; }
-  .live .jump { bottom: 6px; }
-  .live .sw { margin-top: 9px; }
-  .live .v { min-height: 40px; }
-  .live .pr strong { font-size: var(--fs-small); }
-  .live .ring { height: min(100%, 46px); }
-  .live .cl { font-size: var(--fs-note); }
+  :is(.live, .wait) h1, :is(.live, .wait) h2 { font-size: var(--fs-h-short); }
+  :is(.live, .wait) .step p { margin-top: 9px; font-size: var(--fs-small); line-height: 1.4; }
+  :is(.live, .wait) .step:first-of-type { top: 80px; }
+  :is(.live, .wait) .row { margin-top: 14px; }
+  :is(.live, .wait) .row .alt { display: none; }
+  :is(.live, .wait) .mock { top: 70px; height: 36%; }
+  :is(.live, .wait) .stage::after { top: 49%; }
+  :is(.live, .wait) .step { bottom: 72px; }
+  :is(.live, .wait) .jump { bottom: 6px; }
+  :is(.live, .wait) .sw { margin-top: 9px; }
+  :is(.live, .wait) .v { min-height: 40px; }
+  :is(.live, .wait) .pr strong { font-size: var(--fs-small); }
+  :is(.live, .wait) .ring { height: min(100%, 46px); }
+  :is(.live, .wait) .cl { font-size: var(--fs-note); }
 }
 @media (min-width: 761px) and (orientation: portrait) {
   .mock { top: 22%; height: 40%; }
   .grid { grid-template-columns: 104px minmax(0, 1.5fr) minmax(0, 1fr); }
 }
-@media (max-height: 520px) and (min-width: 600px) {
-  .live .stage { min-height: 0; }
-  .live .step { width: 36vw; top: 50%; bottom: auto; right: auto; transform: translateY(-50%); }
-  .live .step p { margin-top: 8px; font-size: var(--fs-small); }
-  .live h1, .live h2 { font-size: var(--fs-h-short); }
-  .live .mock { left: auto; right: var(--gut); top: 78px; width: 51vw; height: 60%; }
-  .live .jump { bottom: 2px; }
-  .live .step .note { display: none; }
-  .live .row { margin-top: 12px; }
+@media (max-height: 520px) and (min-width: 480px) {
+  :is(.live, .wait) .stage { min-height: 0; }
+  :is(.live, .wait) .step { width: 36vw; top: 50%; bottom: auto; right: auto; transform: translateY(-50%); }
+  :is(.live, .wait) .step p { margin-top: 8px; font-size: var(--fs-small); }
+  :is(.live, .wait) h1, :is(.live, .wait) h2 { font-size: var(--fs-h-short); }
+  :is(.live, .wait) .mock { left: auto; right: var(--gut); top: 78px; width: 51vw; height: 60%; }
+  :is(.live, .wait) .jump { bottom: 2px; }
+  :is(.live, .wait) .step .note { display: none; }
+  :is(.live, .wait) .row { margin-top: 12px; }
+  /* the hero is the tallest step: centre it in the space under the header.
+     It keeps its wider column; the rule above would otherwise win on order. */
+  :is(.live, .wait) .step:first-of-type { top: calc(50% + var(--header-h) / 2); width: min(54vw, 820px); }
+  /* the phone scrim is for copy at the foot of the stage; here the copy is beside the app */
+  :is(.live, .wait) .stage::after { display: none; }
 }
 
 /* ---------- story: still (no WebGL, no JS, or reduced motion) ---------- */
 .story.still { height: auto; }
 .still .stage {
-  position: static;
+  position: relative;
   display: grid;
   gap: var(--space-5);
   height: auto;
   padding: 140px var(--gut) 60px;
   overflow: visible;
-  /* the waterline stays behind the hero instead of cutting through the services */
-  background: var(--stage-bg) top / 100% 100svh no-repeat, var(--abyss);
+  background: var(--abyss);
+}
+/* a frame of the lake behind the first screen only, so the waterline doesn't cut
+   through the services. Only still pages match this, so the live path never
+   downloads it. The gradient underneath shows until it arrives. */
+.still .stage::before {
+  --still-dim: color-mix(in srgb, var(--abyss) 45%, transparent);
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: max(100svh, 540px);
+  /* the circuit sits at 75% across the frame; keep it there whatever the crop */
+  background: linear-gradient(transparent 65%, var(--abyss)), url("/images/lake-1600.webp") 75% top / cover no-repeat, var(--stage-bg);
+  background: linear-gradient(transparent 65%, var(--abyss)), image-set(url("/images/lake-1600.avif") type("image/avif"), url("/images/lake-1600.webp") type("image/webp")) 75% top / cover no-repeat, var(--stage-bg);
+  pointer-events: none;
+}
+/* one column: the circuit would sit behind the services, so the hero takes the
+   first screen and the next step starts below the water. Phones in portrait get
+   the tall frame with the circuit centred under the copy. */
+@media (max-width: 1023px) {
+  .story.still .step:first-of-type { min-height: calc(max(100svh, 540px) - 140px - var(--space-5)); }
+  /* on short phones the hero buttons can reach the circuit */
+  .story.still .row .btn.alt { background: var(--abyss); }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .still .stage::before {
+    background: linear-gradient(transparent 65%, var(--abyss)), url("/images/lake-800.webp") center 10% / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), image-set(url("/images/lake-800.avif") type("image/avif"), url("/images/lake-800.webp") type("image/webp")) center 10% / cover no-repeat, var(--stage-bg);
+  }
+}
+/* short phones: the copy runs into the circuit, so dim the frame */
+@media (max-width: 760px) and (max-height: 700px) and (orientation: portrait) {
+  .still .stage::before {
+    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(var(--still-dim), var(--still-dim)), url("/images/lake-800.webp") center 10% / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(var(--still-dim), var(--still-dim)), image-set(url("/images/lake-800.avif") type("image/avif"), url("/images/lake-800.webp") type("image/webp")) center 10% / cover no-repeat, var(--stage-bg);
+  }
+}
+/* landscape tablets and phones: push the circuit to the right edge and keep the copy clear of it */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .still .stage::before { background-position: 0 0, right top, 0 0; }
+  .story.still .step:first-of-type { max-width: 54vw; }
+}
+/* phone landscape: the whole hero, buttons included, fits on the first screen */
+@media (max-height: 520px) and (min-width: 480px) {
+  .story.still .stage { padding-top: calc(var(--header-h) + 24px); }
+  .still .stage::before { height: 100svh; }
+  .story.still h1 { font-size: var(--fs-h-short); }
+  .story.still .step:first-of-type { min-height: calc(100svh - var(--header-h) - 24px); }
+  .story.still .step:first-of-type p { margin-top: 8px; font-size: var(--fs-small); }
+  .story.still .step:first-of-type .row { margin-top: 16px; }
+}
+/* the smallest landscape phones (568x320): one hero button, and the
+   jump bar gives its height back to the steps */
+@media (max-height: 520px) and (min-width: 480px) and (max-width: 599px) {
+  :is(.live, .wait) .row .alt, .story.still .step:first-of-type .row .alt { display: none; }
+  :is(.live, .wait) .jump { display: none; }
+  :is(.live, .wait) .step:not(:first-of-type) { top: calc(50% + var(--header-h) / 2); width: 40vw; }
+  :is(.live, .wait) .step p { font-size: var(--fs-note); line-height: 1.45; }
+  :is(.live, .wait) .mock { width: 48vw; }
+  /* a wider column keeps the lead to three lines, so a scrim keeps it off the circuit */
+  .story.still .step:first-of-type { max-width: 62vw; }
+  .still .stage::before {
+    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(90deg, var(--still-dim) 55%, transparent 75%), url("/images/lake-1600.webp") right top / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(90deg, var(--still-dim) 55%, transparent 75%), image-set(url("/images/lake-1600.avif") type("image/avif"), url("/images/lake-1600.webp") type("image/webp")) right top / cover no-repeat, var(--stage-bg);
+  }
+}
+/* portrait tablets get their own frame: the desktop one crops the circuit or puts it behind the copy */
+@media (min-width: 761px) and (orientation: portrait) {
+  .still .stage::before {
+    background: linear-gradient(transparent 65%, var(--abyss)), url("/images/lake-1200-tall.webp") center top / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), image-set(url("/images/lake-1200-tall.avif") type("image/avif"), url("/images/lake-1200-tall.webp") type("image/webp")) center top / cover no-repeat, var(--stage-bg);
+  }
 }
 .still .step, .still .mock { position: relative; inset: auto; width: auto; max-width: 900px; transform: none; opacity: 1; }
 .still .mock { --f: 1; height: 480px; }
@@ -522,7 +608,7 @@ img, svg { display: block; }
 .mec ul { max-width: 560px; }
 .mec li { border-top: 1px solid var(--mectek-rule); }
 /* white is the brand's own button text and card colour; it only appears in this section */
-.mec .btn { background: var(--mectek-teal); color: white; }
+.mec .btn { background: var(--mectek-teal); color: var(--mectek-white); }
 .mec .btn:hover { background: var(--mectek-teal-hover); }
 /* --signal fails on this light ground (2.12:1) */
 .mec :focus-visible { outline-color: var(--mectek-teal); }
@@ -535,8 +621,8 @@ img, svg { display: block; }
 .m-paper { fill: var(--mectek-paper); }
 .m-steel { fill: var(--mectek-steel); }
 .m-handle { stroke: var(--mectek-steel-dark); }
-.m-card { fill: white; }
-.m-check { stroke: white; }
+.m-card { fill: var(--mectek-white); }
+.m-check { stroke: var(--mectek-white); }
 .m-label { font-family: var(--font-sans); font-size: 20px; font-weight: var(--wght-strong); fill: var(--mectek-ink); }
 
 @media (max-width: 860px) {
@@ -596,7 +682,16 @@ form .btn:disabled { opacity: 0.6; cursor: wait; }
 }
 .foot span { margin-right: auto; }
 .foot a { padding: 11px 0; text-decoration: none; }
-.foot a:hover { color: var(--foam); }
+.foot button {
+  min-height: var(--target-min);
+  padding: 11px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.foot a:hover, .foot button:hover { color: var(--foam); }
 
 @media (max-width: 760px) {
   .talk { grid-template-columns: 1fr; }
@@ -662,7 +757,7 @@ html.menu-open #cookieOverlay { display: none; }
   }
   .cookie-actions { grid-template-columns: repeat(2, 160px); justify-content: start; }
 }
-@media (max-height: 520px) and (min-width: 600px) {
+@media (max-height: 520px) and (min-width: 480px) {
   #cookieOverlay {
     width: min(760px, 100vw - 2 * var(--gut));
     grid-template-columns: minmax(0, 1fr) auto;
@@ -676,6 +771,10 @@ html.menu-open #cookieOverlay { display: none; }
     box-shadow: 0 16px 48px color-mix(in srgb, var(--abyss) 80%, transparent);
   }
   .cookie-actions { grid-template-columns: repeat(2, 150px); }
+}
+/* small landscape: stacking the buttons gives the text room, so the banner stays short */
+@media (max-height: 520px) and (min-width: 480px) and (max-width: 899px) {
+  .cookie-actions { grid-template-columns: 150px; }
 }
 /* side by side, "Reject optional" wraps; stack them, same size and weight */
 @media (max-width: 359px) {
@@ -695,7 +794,7 @@ html.menu-open #cookieOverlay { display: none; }
 .updated { margin: 16px 0 40px; color: var(--mist); font-size: var(--fs-small); }
 
 .prose, .thanks { max-width: 68ch; line-height: 1.65; }
-.prose h2, .thanks h2 {
+.prose h2 {
   margin: clamp(48px, 6vw, 72px) 0 16px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
@@ -704,7 +803,7 @@ html.menu-open #cookieOverlay { display: none; }
   letter-spacing: -0.015em;
 }
 .prose h2:first-child { margin-top: 0; }
-.prose h3, .thanks h3 {
+.prose h3 {
   margin: 32px 0 10px;
   font-size: 19px;
   font-stretch: var(--wdth-ui);
@@ -717,14 +816,14 @@ html.menu-open #cookieOverlay { display: none; }
 .prose li { margin-bottom: 8px; }
 .prose li::marker { color: var(--mist); }
 .prose strong { color: var(--foam); font-weight: var(--wght-strong); }
-.prose a, .thanks .support a {
+.prose a {
   color: var(--foam);
   text-decoration-color: var(--current);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }
-.prose a:hover, .thanks .support a:hover { text-decoration-color: var(--foam); }
+.prose a:hover { text-decoration-color: var(--foam); }
 .prose table { width: 100%; margin: 8px 0 24px; border-collapse: collapse; font-size: var(--fs-small); line-height: 1.5; }
 .prose th {
   padding: 10px 16px 10px 0;
@@ -762,14 +861,10 @@ html.menu-open #cookieOverlay { display: none; }
 .thanks { display: block; max-width: none; min-height: calc(100svh - 110px); }
 .thanks > * { max-width: 68ch; }
 .thanks .lead { margin-top: 20px; font-size: var(--fs-lead); color: var(--text-lead); }
-.next { list-style: none; margin: 0; padding: 0; }
-.next li { display: grid; grid-template-columns: 3ch 1fr; gap: 0 16px; padding: 24px 0; border-top: 1px solid var(--line); }
-.next li:first-child { border-top: 0; padding-top: 8px; }
-.next .num { font-family: var(--font-display); font-stretch: var(--wdth-display); font-size: 28px; line-height: 1.1; color: var(--mist); }
-.next h3 { margin-top: 0; }
-.next p, .support p { color: var(--text-lead); }
-.support { margin-top: 32px; }
 .thanks .row { margin-top: 32px; }
+.thanks .more { margin-top: 32px; color: var(--text-lead); }
+.thanks .more a { color: var(--foam); text-decoration-color: var(--current); text-underline-offset: 3px; }
+.thanks .more a:hover { text-decoration-color: var(--foam); }
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {

@@ -68,6 +68,26 @@ test.describe('URLs and server rules', () => {
       });
     }
 
+    test('/form-handler.php is gone (404) and accepts no posts', async ({ request }) => {
+      expect((await request.get('/form-handler.php', { maxRedirects: 0 })).status()).toBe(404);
+      // a field name only; nothing is sent anywhere real
+      expect((await request.post('/form-handler.php', { form: { name: 'test' }, maxRedirects: 0 })).status()).toBe(404);
+    });
+
+    test('/env-loader.php is refused (403) and prints nothing', async ({ request }) => {
+      const res = await request.get('/env-loader.php', { maxRedirects: 0 });
+      expect(res.status()).toBe(403);
+      expect(await res.text()).not.toMatch(/FORM_KEY|getenv|<\?php/);
+    });
+
+    test('/js/config.php prints TURNSTILE_VIA_WEB3FORMS as a boolean, off by default', async ({ request }) => {
+      const body = await (await request.get('/js/config.php')).text();
+      const m = body.match(/^const TURNSTILE_VIA_WEB3FORMS = (true|false);$/m);
+      expect(m, 'TURNSTILE_VIA_WEB3FORMS should be printed as true or false').not.toBeNull();
+      // the preview's stand-in .env doesn't switch it on
+      expect(m?.[1]).toBe('false');
+    });
+
     for (const path of ['/.env', '/.env.example', '/.htaccess']) {
       test(`${path} is not readable`, async ({ request }) => {
         const res = await request.get(path, { maxRedirects: 0 });

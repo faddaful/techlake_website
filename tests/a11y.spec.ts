@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, TestInfo } from '@playwright/test';
-import { test, expect, presetConsent, projectSize, TECHLAKE_PAGES } from './fixtures';
+import { test, expect, presetConsent, projectSize, scrollStoryTo, settleStory, TECHLAKE_PAGES } from './fixtures';
 import { KNOWN_A11Y_ISSUES, type KnownIssue, type ScanState } from './known-a11y-issues';
 
 // The gate is WCAG 2.0, 2.1 and 2.2 at A and AA, which is the quality bar.
@@ -159,7 +159,21 @@ async function sampleIncompleteContrast(page: Page): Promise<Sampled[]> {
     if (!(await el.isVisible())) continue;
     // SVG text is painted with fill, not color; axe can't place it and neither can this
     if (await el.evaluate((e) => e instanceof SVGElement)) continue;
-    await el.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    // in the scroll story, an element only has its final look at its own stage
+    const at = await el.evaluate((e) => {
+      const story = document.getElementById('story');
+      if (!story || story.classList.contains('still')) return null;
+      if (e.closest('#mock')) return 0.65;
+      const step = e.closest('#story .step');
+      if (!step) return null;
+      return [0, 0.25, 0.46, 0.65, 0.92][[...story.querySelectorAll('.step')].indexOf(step)] ?? null;
+    });
+    if (at === null) await el.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    else {
+      await scrollStoryTo(page, at);
+      // the story eases towards the scroll position
+      await page.waitForTimeout(1200);
+    }
     const info = await el.evaluate((e) => {
       const s = getComputedStyle(e);
       const size = parseFloat(s.fontSize);
@@ -171,7 +185,21 @@ async function sampleIncompleteContrast(page: Page): Promise<Sampled[]> {
       content:
         '*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;outline:none!important;text-decoration-color:transparent!important;box-shadow:none!important;border-color:transparent!important}',
     });
-    const box = await el.boundingBox();
+    // the box of the element's own text, so a child like a chart bar isn't taken
+    // for the background behind the glyphs
+    const box = await el.evaluate((e) => {
+      const rects: DOMRect[] = [];
+      for (const n of e.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || !(n.textContent ?? '').trim()) continue;
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        rects.push(...[...r.getClientRects()].filter((x) => x.width > 0 && x.height > 0));
+      }
+      const all = rects.length ? rects : [e.getBoundingClientRect()];
+      const x = Math.min(...all.map((r) => r.left));
+      const y = Math.min(...all.map((r) => r.top));
+      return { x, y, width: Math.max(...all.map((r) => r.right)) - x, height: Math.max(...all.map((r) => r.bottom)) - y };
+    });
     if (!box || box.width < 2 || box.height < 2) continue;
     // stay clear of rounded corners, where the parent's background shows through
     const inset = box.width > 16 && box.height > 16 ? 4 : 0;
@@ -209,14 +237,18 @@ async function sampleIncompleteContrast(page: Page): Promise<Sampled[]> {
   return out;
 }
 
-test('text axe cannot check (over gradients) still meets AA contrast', async ({ page }, info) => {
-  await presetConsent(page, 'rejected');
-  await page.goto('/');
-  await settle(page);
-  const sampled = await sampleIncompleteContrast(page);
-  info.annotations.push({
-    type: 'sampled contrast',
-    description: sampled.map((s) => `${s.target} ${s.ratio}`).join('; ') || 'nothing to sample',
+for (const variant of ['story', 'still'] as const) {
+  test(`text axe cannot check (over gradients) still meets AA contrast (${variant})`, async ({ page }, info) => {
+    if (variant === 'still') await page.emulateMedia({ reducedMotion: 'reduce' });
+    await presetConsent(page, 'rejected');
+    await page.goto('/');
+    await settle(page);
+    info.annotations.push({ type: 'story mode', description: await settleStory(page) });
+    const sampled = await sampleIncompleteContrast(page);
+    info.annotations.push({
+      type: 'sampled contrast',
+      description: sampled.map((s) => `${s.target} ${s.ratio}`).join('; ') || 'nothing to sample',
+    });
+    expect(sampled.filter((s) => s.ratio < s.needs).map((s) => `${s.target}: ${s.ratio}:1, needs ${s.needs}:1`)).toEqual([]);
   });
-  expect(sampled.filter((s) => s.ratio < s.needs).map((s) => `${s.target}: ${s.ratio}:1, needs ${s.needs}:1`)).toEqual([]);
-});
+}

@@ -27,4 +27,17 @@ test.describe('Long-form pages', () => {
       expect(widths.col - widths.narrowest).toBeLessThanOrEqual(1);
     });
   }
+
+  test('/thank-you.html: generic thanks, a way home, the products, and noindex', async ({ page }) => {
+    await page.goto('/thank-you.html');
+    await expect(page.locator('h1')).toHaveText('Thanks for getting in touch.');
+    const home = page.getByRole('link', { name: 'Back to the home page' });
+    await expect(home).toHaveAttribute('href', '/');
+    await expect(home).toHaveClass(/\bbtn\b/);
+    await expect(page.locator('main').getByRole('link', { name: 'Cribfin', exact: true })).toHaveAttribute('href', '/cribfin/');
+    await expect(page.locator('main').getByRole('link', { name: 'Mectek', exact: true })).toHaveAttribute('href', 'https://mectek.app');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    // no em dashes in copy
+    expect(await page.locator('main').innerText()).not.toMatch(/\u2014/);
+  });
 });

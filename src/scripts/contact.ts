@@ -6,8 +6,7 @@ declare global {
   const CRIBFIN_WHATSAPP: string | undefined;
   const CONTACT_EMAIL: string | undefined;
   const CRIBFIN_EMAIL: string | undefined;
-  // only defined on pages that render ThirdPartyHead with forms={true}
-  function gtag_report_conversion(url?: string): boolean;
+  const TURNSTILE_VIA_WEB3FORMS: boolean | undefined;
   interface Window {
     turnstile?: {
       render(el: string | HTMLElement, opts: { sitekey: string; theme?: string }): string | undefined;
@@ -20,6 +19,11 @@ const ENDPOINT = 'https://api.web3forms.com/submit';
 const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const SITEKEY = '0x4AAAAAAD0ibo2vWj5a3j8h';
 const TIMEOUT_MS = 20000;
+// the hidden input Cloudflare's widget adds to the form
+const TOKEN_FIELD = 'cf-turnstile-response';
+// where Web3Forms Pro reads the token. their Turnstile docs don't name a field; their
+// setup just posts the form with Cloudflare's widget in it, so it's the same name
+const W3F_TOKEN_FIELD = 'cf-turnstile-response';
 
 const SENT = 'Message sent. We will reply within one working day.';
 const NO_TOKEN = 'The security check has not finished. Wait a moment, then send again.';
@@ -97,7 +101,8 @@ function initContactForm(): void {
       return;
     }
 
-    if (!data.get('cf-turnstile-response')) {
+    const token = data.get(TOKEN_FIELD);
+    if (!token) {
       say(NO_TOKEN, true);
       return;
     }
@@ -108,13 +113,18 @@ function initContactForm(): void {
     try {
       const key = typeof TECHLAKE_FORM_KEY !== 'undefined' && TECHLAKE_FORM_KEY ? TECHLAKE_FORM_KEY : '';
       if (!key) throw new Error('no form key');
-      // Web3Forms rejects the whole submission if this field is present
-      data.delete('cf-turnstile-response');
+      // the free plan rejects the whole submission if the token is present; once Pro's
+      // Turnstile check is switched on, Web3Forms needs it to verify with Cloudflare
+      data.delete(TOKEN_FIELD);
+      if (typeof TURNSTILE_VIA_WEB3FORMS !== 'undefined' && TURNSTILE_VIA_WEB3FORMS === true) {
+        data.append(W3F_TOKEN_FIELD, token);
+      }
       data.append('access_key', key);
       await post(data);
       say(SENT);
       form.reset();
-      if (typeof gtag_report_conversion === 'function') gtag_report_conversion();
+      // consent.ts defines this only once the visitor has accepted, so no consent means no conversion
+      window.gtag_report_conversion?.();
     } catch (err) {
       console.warn('form:', err instanceof Error ? err.message : err);
       say(failMessage(), true);

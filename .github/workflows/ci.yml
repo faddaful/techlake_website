@@ -53,6 +53,9 @@ jobs:
       - name: PHP syntax (source and dist)
         run: bash scripts/ci/guards.sh php-syntax
 
+      - name: Retired files (form-handler.php) stay gone
+        run: bash scripts/ci/guards.sh retired-files
+
       - name: .env and js/config.js not tracked
         run: bash scripts/ci/guards.sh untracked-secrets
 
@@ -249,11 +252,22 @@ jobs:
           echo "$body" | grep -q '/js/config.php' || { echo "config.php not referenced"; exit 1; }
           echo "OK"
 
-      - name: /ibraheem/ returns 404
+      # reset --hard onto deploy removes files main tracked and deploy doesn't
+      - name: Removed paths return 404
         run: |
-          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE/ibraheem/")"
-          echo "$code /ibraheem/"
-          [ "$code" = 404 ]
+          failed=0
+          for path in /ibraheem/ /form-handler.php; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE$path")"
+            echo "$code $path"
+            [ "$code" = 404 ] || failed=1
+          done
+          exit "$failed"
+
+      - name: env-loader.php is refused
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE/env-loader.php")"
+          echo "$code /env-loader.php"
+          [ "$code" = 403 ]
 
       - name: .env and .git/config are not readable
         run: |

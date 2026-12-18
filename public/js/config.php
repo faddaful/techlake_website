@@ -2,9 +2,8 @@
 /**
  * Site configuration served as JavaScript.
  *
- * This file reads all sensitive values from .env on the server and outputs
- * them as JavaScript constants. It is the only place config lives — nothing
- * is hardcoded in HTML or committed to git.
+ * Reads values from .env on the server and prints them as JavaScript constants,
+ * so nothing is hardcoded in HTML or committed to git.
  *
  * Loaded in HTML as: <script src="js/config.php"></script>
  */
@@ -21,22 +20,24 @@ if (file_exists($env_loader)) {
     load_env();
 }
 
-// Define the keys to expose — only what the front-end actually needs.
-// .env values take priority; PHP defaults below are safe fallbacks because
-// Web3Forms access keys are intentionally public (client-side API keys).
-// The CI only scans HTML/JS/CSS for secrets — PHP files are excluded.
-$config = [
-    'TECHLAKE_FORM_KEY' => getenv('TECHLAKE_FORM_KEY') ?: '86bd050a-0289-46e6-824b-fbf3e1623ccb',
-    'CRIBFIN_FORM_KEY'  => getenv('CRIBFIN_FORM_KEY')  ?: 'eecc6511-dbc1-41ab-bd25-9f496693ec73',
-    // WhatsApp: digits only, country code included, no + (e.g. 447700900000)
-    'CRIBFIN_WHATSAPP'  => getenv('CRIBFIN_WHATSAPP')  ?: '2349014410795',
-    'CONTACT_EMAIL'     => getenv('CONTACT_EMAIL')      ?: 'info@techlake.co',
-    'CRIBFIN_EMAIL'     => getenv('CRIBFIN_EMAIL')      ?: 'cribfin@gmail.com',
-];
+// Values come only from .env. A missing one prints as an empty string, and the
+// front end treats empty as "not configured" (the form shows its failure message).
+$names = ['TECHLAKE_FORM_KEY', 'CRIBFIN_FORM_KEY', 'CRIBFIN_WHATSAPP', 'CONTACT_EMAIL', 'CRIBFIN_EMAIL'];
+$config = [];
+foreach ($names as $name) {
+    $value = getenv($name);
+    $config[$name] = $value === false ? '' : $value;
+}
+
+// not a secret: tells contact.ts whether Web3Forms Pro checks the Turnstile token.
+// anything other than "true" in .env (missing, empty, typo) keeps the free-plan behaviour
+$via = getenv('TURNSTILE_VIA_WEB3FORMS');
+printf("const TURNSTILE_VIA_WEB3FORMS = %s;\n", strtolower(trim((string) $via)) === 'true' ? 'true' : 'false');
 
 // Output each value as a top-level const.
-// json_encode() safely escapes all characters — no XSS risk.
+// json_encode escapes quotes and slashes so a value cannot break out of the string;
+// the flag stops bad UTF-8 in .env turning into `const X = ;` and killing the file
 foreach ($config as $name => $value) {
-    printf("const %s = %s;\n", $name, json_encode((string) $value));
+    printf("const %s = %s;\n", $name, json_encode((string) $value, JSON_INVALID_UTF8_SUBSTITUTE));
 }
 ?>

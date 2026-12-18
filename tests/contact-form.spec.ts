@@ -75,9 +75,11 @@ async function openForm(page: Page): Promise<void> {
 }
 
 test.describe('Contact form', () => {
+  // the conversion only exists once the visitor has accepted, so the main path
+  // runs accepted. Google and Tawk are still aborted by the fixture.
   test.beforeEach(async ({ page, mouseInputWorks }) => {
     test.skip(!mouseInputWorks, BROKEN_MOUSE_REASON);
-    await presetConsent(page, 'rejected');
+    await presetConsent(page, 'accepted');
   });
 
   test('form is set up for inline, announced errors', async ({ page }) => {
@@ -290,4 +292,46 @@ test.describe('Contact form', () => {
     await expect(link).toHaveAttribute('href', `mailto:${email}`);
     await expect(link).toHaveText(email);
   });
+
+  test('with TURNSTILE_VIA_WEB3FORMS on, the token is posted once', async ({ page }) => {
+    // stand-in config; none of these are real values
+    await page.route('**/js/config.php', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/javascript',
+        body: 'const TURNSTILE_VIA_WEB3FORMS = true;\nconst TECHLAKE_FORM_KEY = "test-key-not-real";\nconst CONTACT_EMAIL = "test@example.com";',
+      }),
+    );
+    const mock = await mockWeb3Forms(page, { json: { success: true } });
+    await mockTurnstile(page);
+    await openForm(page);
+    await fillValid(page);
+    await page.click('#send');
+    await expect(page.locator('#said')).toHaveText(MSG.sent);
+    expect(mock.posts).toHaveLength(1);
+    expect(mock.posts[0].fields.filter((f) => f === 'cf-turnstile-response')).toHaveLength(1);
+    for (const f of EXPECTED_FIELDS) expect(mock.posts[0].fields).toContain(f);
+  });
+});
+
+// a successful send without consent must not convert, and there's nothing to call
+test.describe('Contact form conversion needs consent', () => {
+  for (const choice of ['rejected', 'none'] as const) {
+    test(`success with ${choice === 'none' ? 'no choice made' : 'optional cookies rejected'} gives 0 conversions`, async ({ page, blocked }) => {
+      if (choice === 'rejected') await presetConsent(page, 'rejected');
+      const mock = await mockWeb3Forms(page, { json: { success: true } });
+      await mockTurnstile(page);
+      await openForm(page);
+      expect(await page.evaluate(() => typeof (window as unknown as { gtag_report_conversion?: unknown }).gtag_report_conversion)).toBe('undefined');
+      await fillValid(page);
+      // the open banner can sit over the button on small screens; submit the way Enter would
+      await page.evaluate(() => (document.getElementById('form') as HTMLFormElement).requestSubmit());
+      await expect(page.locator('#said')).toHaveText(MSG.sent);
+      expect(mock.posts).toHaveLength(1);
+      expect(mock.posts[0].fields).not.toContain('cf-turnstile-response');
+      expect(await conversionCounts(page)).toMatchObject({ calls: 0, events: 0 });
+      expect(await page.evaluate(() => typeof (window as unknown as { dataLayer?: unknown }).dataLayer)).toBe('undefined');
+      expect(blocked.filter((b) => b.label === 'google' || b.label === 'tawk')).toEqual([]);
+    });
+  }
 });

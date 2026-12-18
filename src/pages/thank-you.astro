@@ -5,8 +5,8 @@ import Footer from '../components/Footer.astro';
 import CookieConsent from '../components/CookieConsent.astro';
 ---
 <BaseLayout
-    title="Thank You for Your Purchase | TechLake"
-    description="Thank you for your purchase from TechLake. Here's what happens next."
+    title="Thank you | Techlake"
+    description="Your message has reached Techlake and we'll reply within one working day."
     bodyClass="thankyou-page"
 >
     <meta slot="head" name="robots" content="noindex, nofollow">
@@ -15,51 +15,13 @@ import CookieConsent from '../components/CookieConsent.astro';
 
     <main id="main" class="doc thanks">
         <header class="doc-head">
-            <h1>Thank You for Your Purchase!</h1>
+            <h1>Thanks for getting in touch.</h1>
         </header>
-        <p class="lead">Your order has been confirmed. We're excited to help you take control of your finances.</p>
-
-        <h2>What Happens Next</h2>
-        <ol class="next">
-            <li>
-                <span class="num" aria-hidden="true">1</span>
-                <div>
-                    <h3>Check Your Email</h3>
-                    <p>You'll receive an email from Lemonsqueezy with your order confirmation and download link. Check your spam/junk folder if you don't see it within a few minutes.</p>
-                </div>
-            </li>
-            <li>
-                <span class="num" aria-hidden="true">2</span>
-                <div>
-                    <h3>Download Your Product</h3>
-                    <p>Click the download link in your email to get your spreadsheet file. You can use it with Google Sheets or Microsoft Excel.</p>
-                </div>
-            </li>
-            <li>
-                <span class="num" aria-hidden="true">3</span>
-                <div>
-                    <h3>Start Using It</h3>
-                    <p>Open the spreadsheet and follow the instructions on the "Getting Started" tab. Enter your data and let the toolkit do the calculations for you.</p>
-                </div>
-            </li>
-            <li>
-                <span class="num" aria-hidden="true">4</span>
-                <div>
-                    <h3>Get Help If You Need It</h3>
-                    <p>If you have any questions or need assistance setting things up, don't hesitate to reach out. We're here to help.</p>
-                </div>
-            </li>
-        </ol>
-
-        <div class="support">
-            <p>Need help? Contact our support team:</p>
-            <p><a href="mailto:support@techlake.co">support@techlake.co</a></p>
-        </div>
-
+        <p class="lead">We'll reply within one working day.</p>
         <div class="row">
-            <a href="products/" class="btn alt">Browse More Products</a>
-            <a href="/" class="btn">Back to Home</a>
+            <a href="/" class="btn">Back to the home page</a>
         </div>
+        <p class="more">In the meantime, see what we've built: <a href="/cribfin/">Cribfin</a> and <a href="https://mectek.app">Mectek</a>.</p>
     </main>
 
     <Footer />

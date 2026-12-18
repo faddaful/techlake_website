@@ -1,33 +1,12 @@
 ---
-// Phase 1 copies today's head scripts as they are. Google still loads before
-// consent here; that's a known problem, fixed later with the owner's sign-off.
+// Google Ads and Tawk.to aren't in the HTML at all. consent.ts adds them only
+// after the visitor accepts, so a page view without consent never contacts them.
 interface Props {
   forms?: boolean;
 }
 
 const { forms = false } = Astro.props;
 ---
-<!-- Google tag (gtag.js) -->
-<script is:inline async src="https://www.googletagmanager.com/gtag/js?id=AW-17937524967"></script>
-<script is:inline>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  gtag('config', 'AW-17937524967');
-</script>
-{forms && (
-  <script is:inline>
-  function gtag_report_conversion(url) {
-    var callback = function () { if (typeof(url) !== 'undefined') { window.location = url; } };
-    gtag('event', 'conversion', {
-        'send_to': 'AW-17937524967/sOnwCLG1mvQbEOfRo-lC',
-        'value': 1.0, 'currency': 'USD', 'transaction_id': '',
-        'event_callback': callback
-    });
-    return false;
-  }
-  </script>
-)}
 {/* defer keeps it off the critical path. deferred classic scripts and module
     scripts run in document order, so contact.ts still sees the constants. */}
 {forms && <script is:inline defer src="/js/config.php"></script>}

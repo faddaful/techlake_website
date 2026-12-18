@@ -19,18 +19,6 @@ export default defineConfig(
     },
   },
   {
-    // Google's gtag snippet is pasted as supplied, and gtag_report_conversion is
-    // called from other scripts, so these rules don't apply to it. The plugin
-    // lints each <script> as a virtual file under the .astro path (.ts with the
-    // typescript-eslint processor), so this hits the scripts and not the frontmatter.
-    files: ['src/components/ThirdPartyHead.astro/*.{js,ts}'],
-    rules: {
-      'prefer-rest-params': 'off',
-      'no-var': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
-    },
-  },
-  {
     files: ['*.config.{js,mjs,ts}', 'docker/**/*.{js,mjs}'],
     languageOptions: {
       globals: { ...globals.node },

@@ -48,10 +48,18 @@ function initAnchors(close: (open: boolean) => void): void {
     if (!target) return;
 
     e.preventDefault();
+    if (location.hash !== a.hash) history.pushState(null, '', a.hash);
+
+    // while the home page story is moving, its steps sit in a sticky stage and a
+    // plain jump would land on the hero; motion.ts cancels this and scrolls to the stage
+    if (a.dataset.go) {
+      const go = new CustomEvent('story:go', { bubbles: true, cancelable: true, detail: Number(a.dataset.go) });
+      if (!target.dispatchEvent(go)) return;
+    }
+
     const behavior: ScrollBehavior = calm.matches ? 'auto' : 'smooth';
     if (target.id === 'main') scrollTo({ top: 0, behavior });
     else target.scrollIntoView({ behavior });
-    if (location.hash !== a.hash) history.pushState(null, '', a.hash);
 
     // match what a normal jump does for keyboard users: the next Tab starts from the target
     if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
