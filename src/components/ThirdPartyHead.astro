@@ -1,0 +1,12 @@
+---
+// Google Ads and Tawk.to aren't in the HTML at all. consent.ts adds them only
+// after the visitor accepts, so a page view without consent never contacts them.
+interface Props {
+  forms?: boolean;
+}
+
+const { forms = false } = Astro.props;
+---
+{/* defer keeps it off the critical path. deferred classic scripts and module
+    scripts run in document order, so contact.ts still sees the constants. */}
+{forms && <script is:inline defer src="/js/config.php"></script>}

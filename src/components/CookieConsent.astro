@@ -1,0 +1,16 @@
+{/* consent.ts shows it by adding .active. Not a dialog: the page stays usable. */}
+<section id="cookieOverlay" aria-labelledby="cookie-h">
+    <div>
+        <h2 id="cookie-h" class="cookie-h">We value your privacy</h2>
+        <p>We'd like to load Google Ads, to measure which of our ads work, and Tawk.to, for live chat. Both set cookies. If you reject them, they don't load at all. You can change your mind any time from "Cookie settings" at the bottom of each page. <a href="/privacy-policy.html">Privacy policy</a></p>
+    </div>
+    <div class="cookie-actions">
+        <button type="button" id="cookieAccept">Accept all</button>
+        <button type="button" id="cookieReject">Reject optional</button>
+    </div>
+</section>
+
+<script>
+    import '../scripts/consent.ts';
+    import '../scripts/banner-space.ts';
+</script>

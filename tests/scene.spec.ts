@@ -1,0 +1,497 @@
+import type { Page, TestInfo } from '@playwright/test';
+import {
+  test,
+  expect,
+  presetConsent,
+  projectSize,
+  projectBrowser,
+  settleStory,
+  storyMode,
+  storyProgress,
+  scrollStoryTo,
+  webglAvailable,
+  NO_WEBGL_REASON,
+  STAGES,
+} from './fixtures';
+
+// The lake scene and the scroll story on the home page. The story ships "still",
+// a head check adds html.gl when WebGL is there and motion is allowed, the story
+// is "wait" while the scene loads, and "live" once both programs link. Anything
+// that goes wrong drops back to still.
+
+const LAKE_IMAGE = /\/images\/lake-(800|1200-tall|1600)\.(avif|webp)$/;
+const SCENE_CHUNK = /\/_astro\/scene\.[\w-]+\.js$/;
+
+// gets the story to live, or skips when this browser build can't do WebGL
+async function requireLive(page: Page): Promise<void> {
+  const mode = await settleStory(page);
+  if (mode === 'live') return;
+  test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+  const flag = await page.evaluate(() => sessionStorage.getItem('tl-still'));
+  throw new Error(`WebGL is available but the story is "${mode}" (tl-still=${flag})`);
+}
+
+// opacity of the nth .step (0 is the hero)
+function stepOpacity(page: Page, i: number): Promise<number> {
+  return page.evaluate((i) => Number(getComputedStyle(document.querySelectorAll('#story .step')[i]).opacity), i);
+}
+
+const mockInert = (page: Page) => page.locator('#mock').evaluate((el) => (el as HTMLElement).inert);
+
+async function countFrames(page: Page, ms: number): Promise<number> {
+  const start = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+  await page.waitForTimeout(ms);
+  return (await page.evaluate(() => (window as unknown as { __raf: number }).__raf)) - start;
+}
+
+async function countRaf(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __raf: number };
+    w.__raf = 0;
+    const orig = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      w.__raf += 1;
+      return orig(cb);
+    };
+  });
+}
+
+function trackRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('request', (r) => seen.push(new URL(r.url()).pathname));
+  return seen;
+}
+
+test.describe('Lake scene', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
+  });
+
+  test('html.gl is set before first paint and the story goes live', async ({ page }) => {
+    const seen = trackRequests(page);
+    await page.goto('/');
+    // the head check runs before the body is parsed, so this holds at DOMContentLoaded
+    const early = await page.evaluate(() => ({
+      gl: document.documentElement.classList.contains('gl'),
+      story: document.getElementById('story')?.className,
+    }));
+    if (!early.gl) test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    expect(early.gl, 'html.gl').toBe(true);
+    expect(['story wait', 'story live']).toContain(early.story);
+
+    await expect(page.locator('#story')).toHaveClass(/\blive\b/, { timeout: 12_000 });
+    await expect(page.locator('canvas#gl')).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(() => page.locator('#gl').evaluate((c) => Number(getComputedStyle(c).opacity))).toBe(1);
+    const size = await page.locator('#gl').evaluate((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height]);
+    expect(size[0]).toBeGreaterThan(1);
+    expect(size[1]).toBeGreaterThan(1);
+    expect(seen.filter((p) => SCENE_CHUNK.test(p))).toHaveLength(1);
+  });
+
+  test('the scene chunk is loaded after load, not with the page', async ({ page }) => {
+    await page.goto('/');
+    test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    // no static reference: not in the HTML, not preloaded
+    const html = await (await page.request.get('/')).text();
+    expect(html).not.toMatch(/scene\.[\w-]+\.js/);
+    await requireLive(page);
+    const timing = await page.evaluate(() => {
+      const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+      const scene = performance.getEntriesByType('resource').find((r) => /\/_astro\/scene\./.test(r.name));
+      return { load: nav.loadEventEnd, scene: scene?.startTime ?? -1 };
+    });
+    expect(timing.scene).toBeGreaterThanOrEqual(timing.load);
+  });
+
+  test('the live path never requests the still lake image', async ({ page }) => {
+    const seen = trackRequests(page);
+    await page.goto('/');
+    await requireLive(page);
+    for (const v of [...Object.values(STAGES), 1]) {
+      await scrollStoryTo(page, v);
+      await page.waitForTimeout(300);
+    }
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(500);
+    expect(seen.filter((p) => LAKE_IMAGE.test(p))).toEqual([]);
+  });
+
+  test('without WebGL the story stays still, shows the lake image and skips the scene', async ({ page }) => {
+    await page.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      // only WebGL goes; 2D canvas keeps working
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        if (/webgl/i.test(type)) return null;
+        return (orig as (...a: unknown[]) => unknown).call(this, type, ...rest);
+      } as typeof orig;
+    });
+    const seen = trackRequests(page);
+    const image = page.waitForResponse((r) => LAKE_IMAGE.test(new URL(r.url()).pathname));
+    await page.goto('/');
+    expect(await page.evaluate(() => document.documentElement.classList.contains('gl'))).toBe(false);
+    await expect(page.locator('#story')).toHaveClass('story still');
+    expect((await image).status()).toBe(200);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#story')).toHaveClass('story still');
+    expect(seen.filter((p) => SCENE_CHUNK.test(p))).toEqual([]);
+    await expect(page.locator('#gl')).toBeHidden();
+    await expect(page.locator('#mock')).toBeVisible();
+    expect(await mockInert(page)).toBe(false);
+  });
+
+  test('reduced motion: still, no html.gl, no scene, no frame loop', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await countRaf(page);
+    const seen = trackRequests(page);
+    await page.goto('/');
+    await page.waitForLoadState('load');
+    expect(await page.evaluate(() => document.documentElement.classList.contains('gl'))).toBe(false);
+    await expect(page.locator('#story')).toHaveClass('story still');
+    await page.waitForTimeout(1500);
+    expect(await countFrames(page, 1000)).toBeLessThan(5);
+    await expect(page.locator('#story')).toHaveClass('story still');
+    expect(seen.filter((p) => SCENE_CHUNK.test(p))).toEqual([]);
+    await expect(page.locator('#top')).not.toHaveClass(/\bclear\b/);
+  });
+
+  test('losing the WebGL context drops back to still, with the page usable', async ({ page }) => {
+    await page.goto('/');
+    await requireLive(page);
+    await scrollStoryTo(page, STAGES.design);
+    await page.waitForTimeout(600);
+    const lost = await page.evaluate(() => {
+      const gl = (document.getElementById('gl') as HTMLCanvasElement).getContext('webgl');
+      const ext = gl?.getExtension('WEBGL_lose_context');
+      ext?.loseContext();
+      return !!ext;
+    });
+    test.skip(!lost, 'this browser has no WEBGL_lose_context extension to force a loss');
+    await expect(page.locator('#story')).toHaveClass('story still', { timeout: 5000 });
+    expect(await mockInert(page)).toBe(false);
+    await expect(page.locator('#gl')).toBeHidden();
+    await expect(page.locator('#top')).not.toHaveClass(/\bclear\b/);
+    // every step is laid out as normal copy again
+    for (let i = 0; i < 5; i++) expect(await stepOpacity(page, i), `step ${i}`).toBe(1);
+    // the visitor is left near what they were reading, not thrown to the top
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  });
+
+  test('a scene chunk that fails to load drops back to still', async ({ page }) => {
+    await page.route(SCENE_CHUNK, (r) => r.abort('failed'));
+    await page.goto('/');
+    test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    await expect(page.locator('#story')).toHaveClass('story still', { timeout: 12_000 });
+    expect(await mockInert(page)).toBe(false);
+    expect(await page.evaluate(() => sessionStorage.getItem('tl-still'))).toBe('1');
+  });
+
+  test('if motion.ts never runs, the 6s safety net restores still', async ({ page }) => {
+    await page.route(/\/_astro\/Story\.astro[^/]*\.js$/, (r) => r.abort('failed'));
+    await page.goto('/');
+    test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    await expect(page.locator('#story')).toHaveClass('story wait');
+    await expect(page.locator('#story')).toHaveClass('story still', { timeout: 9000 });
+  });
+
+  test('a device that stays slow at the lowest scale goes still and stays still for the session', async ({ page }) => {
+    // every frame reports ~50ms more than it took, so the scene sees a slow device
+    await page.addInitScript(() => {
+      const orig = window.requestAnimationFrame.bind(window);
+      let extra = 0;
+      window.requestAnimationFrame = (cb) =>
+        orig((t) => {
+          extra += 50;
+          cb(t + extra);
+        });
+    });
+    await page.goto('/');
+    await requireLive(page);
+    await expect(page.locator('#story')).toHaveClass('story still', { timeout: 30_000 });
+    expect(await page.evaluate(() => sessionStorage.getItem('tl-still'))).toBe('1');
+
+    const seen = trackRequests(page);
+    await page.reload();
+    await page.waitForLoadState('load');
+    expect(await page.evaluate(() => document.documentElement.classList.contains('gl'))).toBe(false);
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#story')).toHaveClass('story still');
+    expect(seen.filter((p) => SCENE_CHUNK.test(p))).toEqual([]);
+  });
+
+  test('rendering stops once the story is scrolled off screen', async ({ page }) => {
+    await countRaf(page);
+    await page.goto('/');
+    await requireLive(page);
+    expect(await countFrames(page, 1000), 'running on the first screen').toBeGreaterThan(10);
+    await page.evaluate(() => document.getElementById('contact')?.scrollIntoView({ behavior: 'instant' }));
+    await page.waitForTimeout(500);
+    expect(await countFrames(page, 1000), 'still drawing off screen').toBeLessThan(5);
+  });
+
+  test('device pixel ratio is capped at 2', async ({ browser, browserName }, info) => {
+    test.skip(browserName === 'firefox', 'Firefox in Playwright does not emulate deviceScaleFactor');
+    test.skip(projectSize(info) !== 'desktop', 'once per browser');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 3 });
+    await ctx.route((u) => u.hostname !== 'localhost' && u.hostname !== 'host.docker.internal', (r) => r.abort());
+    await ctx.addInitScript(() => localStorage.setItem('cookie_consent', 'rejected'));
+    const page = await ctx.newPage();
+    await page.goto(new URL('/', info.project.use.baseURL).href);
+    await requireLive(page);
+    const ratio = await page.locator('#gl').evaluate((c) => (c as HTMLCanvasElement).width / c.clientWidth);
+    await ctx.close();
+    expect(ratio).toBeGreaterThan(0);
+    expect(ratio).toBeLessThanOrEqual(2);
+  });
+
+  test('phones get the shorter story', async ({ page }, info) => {
+    await page.goto('/');
+    await requireLive(page);
+    const vh = await page.evaluate(() => (document.getElementById('story') as HTMLElement).offsetHeight / innerHeight);
+    const expected = projectSize(info) === 'phone' ? 4.8 : 6.8;
+    expect(vh).toBeCloseTo(expected, 1);
+    if (projectSize(info) === 'phone') {
+      // phone landscape counts as a phone too
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect.poll(() => page.evaluate(() => (document.getElementById('story') as HTMLElement).offsetHeight / innerHeight)).toBeCloseTo(4.8, 1);
+    }
+  });
+});
+
+test.describe('Scroll story', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
+    await page.goto('/');
+    await requireLive(page);
+  });
+
+  test('the app stays inert until the Prototype stage, and swatches show at System', async ({ page }) => {
+    expect(await mockInert(page), 'at the hero').toBe(true);
+    for (const [name, v] of [['discovery', STAGES.discovery], ['design', STAGES.design]] as const) {
+      await scrollStoryTo(page, v);
+      await page.waitForTimeout(800);
+      expect(await mockInert(page), `at ${name}`).toBe(true);
+    }
+    await scrollStoryTo(page, STAGES.prototype);
+    await expect.poll(() => mockInert(page), { message: 'at prototype' }).toBe(false);
+    await expect.poll(() => stepOpacity(page, 3)).toBeGreaterThan(0.9);
+    expect(await stepOpacity(page, 4), 'System step not shown yet').toBeLessThan(0.1);
+
+    await scrollStoryTo(page, STAGES.system);
+    await expect.poll(() => stepOpacity(page, 4)).toBeGreaterThan(0.9);
+    await expect(page.locator('#sw')).toBeVisible();
+    await expect(page.locator('#sw button').first()).toBeInViewport();
+    expect(await mockInert(page), 'at system').toBe(false);
+
+    // and back again
+    await scrollStoryTo(page, STAGES.discovery);
+    await expect.poll(() => mockInert(page), { message: 'back at discovery' }).toBe(true);
+  });
+
+  test('the header is clear over the story and solid after it', async ({ page }) => {
+    const top = page.locator('#top');
+    await expect(top).toHaveClass(/\bclear\b/);
+    await scrollStoryTo(page, 0.5);
+    await expect(top).toHaveClass(/\bclear\b/);
+    await page.evaluate(() => {
+      const s = (document.getElementById('story') as HTMLElement);
+      scrollTo({ top: s.getBoundingClientRect().bottom + scrollY + 50, behavior: 'instant' });
+    });
+    await expect(top).not.toHaveClass(/\bclear\b/);
+    // the bar fades in over the UI transition
+    await expect.poll(() => top.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await expect(top).toHaveClass(/\bclear\b/);
+  });
+
+  test('the jump bar sits right after the hero, shows on focus, and each button lands on its stage', async ({ page }) => {
+    const jump = page.locator('#jump');
+    expect(
+      await jump.evaluate((el) => el.previousElementSibling === document.querySelector('#story .step')),
+      'jump bar follows the hero in the DOM',
+    ).toBe(true);
+    expect(await jump.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+
+    const buttons = jump.locator('button[data-go]');
+    await expect(buttons).toHaveText(['Discovery', 'Design', 'Prototype', 'System']);
+    const stops = [STAGES.discovery, STAGES.design, STAGES.prototype, STAGES.system];
+    for (let i = 0; i < 4; i++) {
+      const b = buttons.nth(i);
+      await b.focus();
+      expect(await jump.evaluate((el) => getComputedStyle(el).opacity), 'visible while focused').toBe('1');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => storyProgress(page), { timeout: 8000, message: `${await b.textContent()} lands at ${stops[i]}` }).toBeCloseTo(stops[i], 1);
+      await expect.poll(async () => Math.abs((await storyProgress(page)) - stops[i]), { timeout: 8000 }).toBeLessThan(0.02);
+      await expect.poll(() => stepOpacity(page, i + 1), { timeout: 5000 }).toBeGreaterThan(0.9);
+      await expect(b).toHaveAttribute('aria-current', 'step');
+    }
+  });
+
+  test('Tab from the hero reaches the jump bar first', async ({ page, browserName }) => {
+    const last = page.locator('#story .step').first().locator('a:visible').last();
+    await last.focus();
+    // WebKit tabs past links and buttons unless Option is held, like Safari's default
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(page.locator('#jump button').first()).toBeFocused();
+    expect(await page.locator('#jump').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+  });
+
+  test('"See our services" and nav Services go to the Discovery stage', async ({ page }, info) => {
+    if (projectSize(info) !== 'phone') {
+      // hidden in the phone story layout
+      await page.getByRole('link', { name: 'See our services' }).focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.02);
+      await expect(page.locator('#services')).toBeFocused();
+      await scrollStoryTo(page, 0);
+      await page.waitForTimeout(300);
+    }
+    await page.locator('#nav a[href="#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
+    await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.02);
+    await expect.poll(() => stepOpacity(page, 1)).toBeGreaterThan(0.9);
+    await expect(page).toHaveURL(/#services$/);
+  });
+
+});
+
+test('the jump bar steps aside while the cookie banner is open', async ({ page }) => {
+  // no stored choice, so the banner shows
+  await page.goto('/');
+  await requireLive(page);
+  await expect(page.locator('#cookieOverlay')).toBeVisible();
+  await scrollStoryTo(page, STAGES.design);
+  await page.waitForTimeout(800);
+  expect(await page.locator('#jump').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+  await page.locator('#cookieReject').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cookieOverlay')).toBeHidden();
+  await expect.poll(() => page.locator('#jump').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible');
+});
+
+test.describe('Arriving at /#services from another page', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
+  });
+
+  test('lands on the Discovery stage', async ({ page }) => {
+    await page.goto('/privacy-policy.html');
+    const link = page.locator('#nav a[href="/#services"]');
+    await expect(link).toHaveCount(1);
+    await link.evaluate((a) => (a as HTMLAnchorElement).click());
+    await page.waitForURL(/\/#services$/);
+    await page.waitForLoadState('load');
+    const mode = await settleStory(page);
+    if (mode === 'still') test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    expect(mode).toBe('live');
+    await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 5000 }).toBeLessThan(0.03);
+    await expect.poll(() => stepOpacity(page, 1)).toBeGreaterThan(0.9);
+    await expect(page.locator('#services h2')).toBeInViewport();
+  });
+
+  test('with reduced motion, lands on the services copy', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/privacy-policy.html');
+    await page.locator('#nav a[href="/#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
+    await page.waitForURL(/\/#services$/);
+    await page.waitForLoadState('load');
+    expect(await storyMode(page)).toBe('still');
+    await expect(page.locator('#services h2')).toBeInViewport();
+  });
+});
+
+test.describe('Touch over the stage', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
+  });
+
+  test('pointer and touch listeners never block scrolling', async ({ page }) => {
+    await page.goto('/');
+    await requireLive(page);
+    const r = await page.evaluate(() => {
+      const stage = (document.getElementById('stage') as HTMLElement);
+      const out: Record<string, string | boolean> = {};
+      for (const el of [stage, (document.getElementById('gl') as HTMLElement), (document.getElementById('story') as HTMLElement), document.body, document.documentElement]) {
+        out[`touch-action ${el.id || el.tagName.toLowerCase()}`] = getComputedStyle(el).touchAction;
+      }
+      for (const type of ['pointerdown', 'pointermove']) {
+        const e = new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: 100, clientY: 300 });
+        stage.dispatchEvent(e);
+        out[`${type} prevented`] = e.defaultPrevented;
+      }
+      if (typeof TouchEvent === 'function') {
+        for (const type of ['touchstart', 'touchmove']) {
+          const e = new TouchEvent(type, { bubbles: true, cancelable: true });
+          stage.dispatchEvent(e);
+          out[`${type} prevented`] = e.defaultPrevented;
+        }
+      }
+      return out;
+    });
+    for (const [k, v] of Object.entries(r)) {
+      if (k.startsWith('touch-action')) expect(v, k).not.toMatch(/none|pinch-zoom$/);
+      else expect(v, k).toBe(false);
+    }
+  });
+
+  test('a swipe over the stage scrolls the page', async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium', 'real touch gestures need CDP, which only Chromium has');
+    test.skip(projectSize(info) === 'desktop', 'touch sizes only');
+    // some headless builds (Linux CI) don't scroll for synthetic touch at all; check on a blank page first
+    const probe = await page.context().newPage();
+    await probe.setContent('<div style="height:5000px"></div>');
+    const probeCdp = await page.context().newCDPSession(probe);
+    await probeCdp.send('Input.synthesizeScrollGesture', { x: 100, y: 400, yDistance: -300, gestureSourceType: 'touch', speed: 800 });
+    const probeMoved = await probe.evaluate(() => scrollY);
+    await probe.close();
+    test.skip(probeMoved < 100, 'synthetic touch scrolling does nothing in this browser build, even on a blank page');
+    await page.goto('/');
+    await requireLive(page);
+    const cdp = await page.context().newCDPSession(page);
+    const vp = (page.viewportSize() ?? { width: 390, height: 844 });
+    const before = await page.evaluate(() => scrollY);
+    await cdp.send('Input.synthesizeScrollGesture', {
+      x: Math.round(vp.width / 2),
+      y: Math.round(vp.height * 0.6),
+      yDistance: -400,
+      gestureSourceType: 'touch',
+      speed: 800,
+    });
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 200);
+  });
+});
+
+// mark-only: the browser and size it ran in, for the report
+test.afterEach(async ({ page }, info: TestInfo) => {
+  if (info.status !== 'passed' && info.status !== 'skipped') {
+    info.annotations.push({ type: 'story mode at failure', description: `${projectBrowser(info)}: ${await storyMode(page).catch(() => 'n/a')}` });
+  }
+});
+
+// the still hero picks one frame per screen shape; only that one may download
+test.describe('Still hero frame', () => {
+  const FRAMES = [
+    { width: 390, height: 844, frame: 'lake-800' },
+    { width: 1024, height: 1366, frame: 'lake-1200-tall' },
+    { width: 1440, height: 900, frame: 'lake-1600' },
+  ];
+
+  for (const { width, height, frame } of FRAMES) {
+    test(`${width}x${height} downloads only ${frame}`, async ({ page }, info) => {
+      test.skip(projectSize(info) !== 'desktop', 'sets its own sizes; once per browser');
+      await presetConsent(page, 'rejected');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width, height });
+      const seen = trackRequests(page);
+      await page.goto('/');
+      await page.waitForLoadState('load');
+      await expect(page.locator('#story')).toHaveClass('story still');
+      await expect.poll(() => seen.filter((p) => LAKE_IMAGE.test(p)).length).toBeGreaterThan(0);
+      // scroll the whole page so any lazily painted background gets its chance
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(800);
+      const lake = seen.filter((p) => LAKE_IMAGE.test(p));
+      expect(lake, 'one lake frame').toHaveLength(1);
+      expect(lake[0]).toMatch(new RegExp(`/images/${frame}\\.(avif|webp)$`));
+    });
+  }
+});

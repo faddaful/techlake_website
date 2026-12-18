@@ -1,0 +1,29 @@
+---
+import { VISITS, WEEK, BAR_STEP, RING, ringOffset, countText } from '../scripts/fieldnote-data';
+
+const done = VISITS.filter((v) => v.done).length;
+const total = VISITS.length;
+---
+{/* data-w and data-o mark the shapes the lake scene's points settle onto */}
+<div class="mock" id="mock">
+    <div class="frame" data-w></div>
+    <div class="grid">
+        <div class="part pn" data-w><span class="tag" aria-hidden="true">Navigation</span><div class="in"><b>Fieldnote</b><span class="a" data-w>Today</span><span data-w>Calendar</span><span data-w>Clients</span><span data-w>Reports</span></div></div>
+        <div class="part ph" data-w><span class="tag" aria-hidden="true">Header</span><div class="in"><b>Tuesday's visits</b><button type="button" id="add" data-w>Add visit</button></div></div>
+        <div class="part pl" data-w><span class="tag" aria-hidden="true">List</span><div class="in" id="list">
+            {VISITS.map((v, i) => (
+                <button type="button" class="v" data-w data-i={i} aria-pressed={v.done ? 'true' : 'false'}><i></i><span><b>{v.title}</b><small>{v.detail}</small></span></button>
+            ))}
+        </div></div>
+        <div class="part pr" data-w><span class="tag" aria-hidden="true">Progress</span><div class="in"><svg class="ring" viewBox="0 0 80 80" aria-hidden="true" data-o><circle cx="40" cy="40" r="34"/><circle cx="40" cy="40" r="34" transform="rotate(-90 40 40)" stroke-dasharray={String(RING)} id="arc" style={`stroke-dashoffset:${ringOffset(done, total)}`}/></svg><div aria-live="polite"><strong id="cnt">{countText(done, total)}</strong><small>visits done</small></div></div></div>
+        <div class="part pb" data-w><span class="tag" aria-hidden="true">Chart</span><div class="in"><div class="bars" id="bars">
+            {WEEK.map(([label, n], i) => (
+                <div class={i === 1 ? 't' : undefined}><u data-w style={`height:${(n ?? total) * BAR_STEP}%`}></u>{label}</div>
+            ))}
+        </div></div></div>
+    </div>
+</div>
+
+<script>
+    import '../scripts/sample-app.ts';
+</script>

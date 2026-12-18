@@ -1,206 +1,284 @@
 name: CI
 
+# Nothing reaches the server unless check and test pass. The server pulls the
+# deploy branch only, and that branch holds nothing but the built dist/.
+
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
+
+# a newer push to the same PR cancels the older run; pushes to main each get
+# their own group (keyed by SHA) so one never cancels another
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ─────────────────────────────────────────────
-  # JOB 1: Lint, validate, security scan
-  # ─────────────────────────────────────────────
-  lint:
-    name: Lint and validate
+  check:
+    name: Check and build
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
+    env:
+      REQUIRE_DIST: '1'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # PHP syntax check on every tracked .php file
-      - name: PHP syntax check
-        run: |
-          echo "==> PHP syntax check"
-          find . \
-            -name "*.php" \
-            -not -path "./.git/*" \
-            | sort \
-            | while IFS= read -r file; do
-              result=$(php -l "$file" 2>&1)
-              if [ $? -ne 0 ]; then
-                echo "FAIL: $file"
-                echo "$result"
-                exit 1
-              fi
-              echo "OK: $file"
-            done
-
-      # Verify files that must always exist
-      - name: Required files present
-        run: |
-          echo "==> Required file check"
-          missing=0
-          required=(
-            "index.html"
-            "css/style.css"
-            "js/config.php"
-            "cribfin/index.html"
-            "cribfin/style.css"
-            ".env.example"
-            "env-loader.php"
-            "form-handler.php"
-          )
-          for f in "${required[@]}"; do
-            if [ ! -f "$f" ]; then
-              echo "MISSING: $f"
-              missing=1
-            else
-              echo "OK: $f"
-            fi
-          done
-          [ "$missing" -eq 0 ] || exit 1
-
-      # .env must never be committed
-      - name: .env not tracked by git
-        run: |
-          echo "==> .env git-tracking check"
-          if git ls-files --error-unmatch .env 2>/dev/null; then
-            echo "ERROR: .env is tracked by git."
-            echo "Fix: git rm --cached .env && echo '.env' >> .gitignore"
-            exit 1
-          fi
-          echo "OK: .env is not tracked."
-
-      # Static config.js must not be committed (secrets belong in .env → config.php)
-      - name: js/config.js not tracked by git
-        run: |
-          echo "==> js/config.js git-tracking check"
-          if git ls-files --error-unmatch js/config.js 2>/dev/null; then
-            echo "ERROR: js/config.js is tracked by git."
-            echo "Secrets must come from js/config.php which reads .env server-side."
-            echo "Fix: git rm --cached js/config.js"
-            exit 1
-          fi
-          echo "OK: js/config.js is not tracked."
-
-      # Scan HTML/JS for Web3Forms UUID keys (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
-      - name: No hardcoded Web3Forms keys in committed files
-        run: |
-          echo "==> Scanning for hardcoded API keys (UUID format)"
-          pattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-          matches=$(grep -rEn "$pattern" \
-            --include="*.html" \
-            --include="*.js" \
-            --include="*.css" \
-            . 2>/dev/null || true)
-          if [ -n "$matches" ]; then
-            echo "ERROR: Hardcoded API key (UUID) found in committed files:"
-            echo "$matches"
-            echo "Move these to .env and serve via js/config.php"
-            exit 1
-          fi
-          echo "OK: No hardcoded UUIDs in HTML/JS/CSS."
-
-      # Placeholder phone numbers must be replaced before going live
-      - name: No placeholder phone numbers in HTML
-        run: |
-          echo "==> Checking for placeholder phone numbers"
-          if grep -rn "447000000000" --include="*.html" . 2>/dev/null; then
-            echo "ERROR: Placeholder WhatsApp number still present in HTML."
-            echo "Set CRIBFIN_WHATSAPP in .env — the page reads it via js/config.php."
-            exit 1
-          fi
-          echo "OK: No placeholder numbers."
-
-      # HTML lint via htmlhint
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
+          cache: npm
 
-      - name: Install htmlhint
-        run: npm install -g htmlhint
+      - name: Install dependencies
+        run: npm ci
 
-      - name: HTML lint
-        run: |
-          echo "==> HTML lint"
-          htmlhint \
-            index.html \
-            cribfin/index.html \
-            privacy-policy.html \
-            terms-and-conditions.html \
-            thank-you.html
+      # astro check, ESLint, build, htmlhint on dist/, php -l in Docker
+      - name: Type check, lint, HTML lint and PHP lint
+        run: npm run check
 
-  # ─────────────────────────────────────────────
-  # JOB 2: Post-deploy smoke test (main only)
-  # Fires after lint passes. The deploy.php webhook
-  # is triggered by GitHub automatically; we wait
-  # briefly then verify the live site is healthy.
-  # ─────────────────────────────────────────────
-  smoke-test:
-    name: Live site smoke test
+      - name: Build
+        run: npm run build
+
+      - name: Required source files present
+        run: bash scripts/ci/guards.sh required-files
+
+      - name: Build output has every URL and server file
+        run: bash scripts/ci/guards.sh dist-contents
+
+      - name: PHP syntax (source and dist)
+        run: bash scripts/ci/guards.sh php-syntax
+
+      - name: Retired files (form-handler.php) stay gone
+        run: bash scripts/ci/guards.sh retired-files
+
+      - name: .env and js/config.js not tracked
+        run: bash scripts/ci/guards.sh untracked-secrets
+
+      - name: No Markdown except README.md
+        run: bash scripts/ci/guards.sh markdown
+
+      - name: ibraheem/ removed
+        run: bash scripts/ci/guards.sh no-ibraheem
+
+      - name: No hardcoded UUID keys
+        run: bash scripts/ci/guards.sh uuid-keys
+
+      - name: No placeholder phone number
+        run: bash scripts/ci/guards.sh placeholder-phone
+
+      # deploy ships exactly what was checked here; without
+      # include-hidden-files the .htaccess would be dropped
+      - name: Upload dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Browser tests and Lighthouse
+    needs: check
     runs-on: ubuntu-latest
-    needs: lint
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-
+    timeout-minutes: 45
+    env:
+      CI: 'true'
     steps:
-      - name: Wait for webhook deploy
-        run: |
-          echo "Waiting 35 seconds for deploy.php to complete git pull..."
-          sleep 35
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check live URLs return HTTP 200
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      # Playwright builds and starts its own preview (webServer in the config)
+      # and stops it when done. Form posts are mocked in the tests.
+      - name: Playwright (Chromium, WebKit, Firefox at phone, tablet, desktop)
+        run: npm test
+
+      - name: Start preview for Lighthouse
+        if: ${{ !cancelled() }}
+        run: |
+          npm run build
+          nohup npm run preview > "$RUNNER_TEMP/preview.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://localhost:8080/; then
+              echo "preview is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "preview did not start"
+          cat "$RUNNER_TEMP/preview.log"
+          exit 1
+
+      - name: Lighthouse CI
+        if: ${{ !cancelled() }}
+        run: npm run test:lhci
+
+      - name: Stop preview
+        if: always()
+        run: npm run preview:stop || true
+
+      - name: Upload test reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            playwright-report/
+            test-results/
+            screenshots/
+            .lighthouseci/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Off until cutover. Turn on by setting the repository variable
+  # DEPLOY_ENABLED to "true" (Settings > Secrets and variables > Actions > Variables).
+  deploy:
+    name: Publish dist to deploy branch
+    needs: [check, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # only used for its git credentials and the push
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+
+      - name: Write version.txt
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/dist/version.txt"
+
+      - name: Confirm .htaccess survived the artifact
+        run: test -f "$RUNNER_TEMP/dist/.htaccess" && test -f "$RUNNER_TEMP/dist/js/config.php"
+
+      - name: Commit dist to deploy branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # stack on the previous deploy so a bad release can be undone with
+          # git revert; the very first deploy starts the branch with no history
+          if git fetch --depth=1 origin deploy; then
+            git checkout -q -B deploy FETCH_HEAD
+          else
+            git checkout -q --orphan deploy
+          fi
+
+          # the branch is exactly dist/, nothing else: clear the index and tree
+          git rm -rq --cached --ignore-unmatch .
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/dist/." .
+
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA}"
+          git push origin deploy
+          git log -1 --stat --format='%H %s' | tail -5
+
+  smoke:
+    name: Live site smoke test
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE: https://techlake.co
+    steps:
+      - name: Wait for the server to serve this commit
+        run: |
+          for i in $(seq 1 36); do
+            live="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$SITE/version.txt?t=$(date +%s)" || true)"
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "live after ~$((i * 5))s"
+              exit 0
+            fi
+            echo "attempt $i: live version is '${live:-none}'"
+            sleep 5
+          done
+          echo "version.txt did not show $GITHUB_SHA within 3 minutes"
+          exit 1
+
+      - name: Every URL returns 200
         run: |
           failed=0
-          declare -a urls=(
-            "https://techlake.co/"
-            "https://techlake.co/cribfin/"
-            "https://techlake.co/privacy-policy.html"
-            "https://techlake.co/js/config.php"
-          )
-          for url in "${urls[@]}"; do
-            echo -n "Checking $url ... "
-            ok=0
-            for attempt in 1 2 3; do
-              code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$url")
-              if [ "$code" = "200" ]; then
-                echo "HTTP 200 OK"
-                ok=1
-                break
-              fi
-              echo -n "HTTP $code (attempt $attempt/3, retrying) "
-              sleep 10
-            done
-            if [ "$ok" -eq 0 ]; then
-              echo "FAILED"
+          for path in / /cribfin/ /privacy-policy.html /terms-and-conditions.html /thank-you.html /js/config.php; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE$path")"
+            echo "$code $path"
+            [ "$code" = 200 ] || failed=1
+          done
+          exit "$failed"
+
+      - name: config.php is served as JavaScript
+        run: |
+          ct="$(curl -s -o /dev/null -w '%{content_type}' --max-time 20 "$SITE/js/config.php")"
+          echo "Content-Type: $ct"
+          echo "$ct" | grep -qi javascript
+
+      - name: Home page loads config.php, not config.js
+        run: |
+          body="$(curl -fsS --max-time 20 "$SITE/")"
+          if echo "$body" | grep -Eq 'config\.js([^a-z]|$)'; then
+            echo "home page still references config.js"
+            exit 1
+          fi
+          echo "$body" | grep -q '/js/config.php' || { echo "config.php not referenced"; exit 1; }
+          echo "OK"
+
+      # reset --hard onto deploy removes files main tracked and deploy doesn't
+      - name: Removed paths return 404
+        run: |
+          failed=0
+          for path in /ibraheem/ /form-handler.php; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE$path")"
+            echo "$code $path"
+            [ "$code" = 404 ] || failed=1
+          done
+          exit "$failed"
+
+      - name: env-loader.php is refused
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE/env-loader.php")"
+          echo "$code /env-loader.php"
+          [ "$code" = 403 ]
+
+      - name: .env and .git/config are not readable
+        run: |
+          failed=0
+          for path in /.env /.git/config; do
+            code="$(curl -s -o "$RUNNER_TEMP/body" -w '%{http_code}' --max-time 20 "$SITE$path")"
+            size="$(wc -c < "$RUNNER_TEMP/body")"
+            echo "$code ${size}B $path"
+            if [ "$code" = 200 ] && [ "$size" -gt 0 ]; then
+              echo "$path is readable"
               failed=1
             fi
           done
-          [ "$failed" -eq 0 ] || exit 1
-
-      - name: Verify config.php serves JavaScript content-type
-        run: |
-          echo "==> Checking config.php Content-Type"
-          ct=$(curl -s -I --max-time 15 https://techlake.co/js/config.php \
-            | grep -i "^content-type:" | head -1)
-          echo "Response Content-Type: $ct"
-          if ! echo "$ct" | grep -qi "javascript"; then
-            echo "ERROR: config.php is not returning a JavaScript Content-Type."
-            exit 1
-          fi
-          echo "OK: config.php is serving JavaScript."
-
-      - name: Verify main page references config.php not config.js
-        run: |
-          echo "==> Checking script tag on main page"
-          body=$(curl -s --max-time 20 https://techlake.co/)
-          if echo "$body" | grep -q "config.js"; then
-            echo "ERROR: Main page still references config.js (should be config.php)."
-            exit 1
-          fi
-          if ! echo "$body" | grep -q "config.php"; then
-            echo "WARNING: config.php reference not found in main page HTML."
-          else
-            echo "OK: Main page references config.php."
-          fi
+          exit "$failed"

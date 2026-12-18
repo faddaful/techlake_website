@@ -1,0 +1,74 @@
+# Enforce HTTPS
+RewriteEngine On
+# LOCAL_PREVIEW is only defined by the Docker preview (plain http on the LAN).
+# Production never defines it, so the redirect always runs live.
+<IfDefine !LOCAL_PREVIEW>
+    RewriteCond %{HTTPS} off
+    RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfDefine>
+
+# Security Headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.tawk.to https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.tawk.to; font-src 'self' https://fonts.gstatic.com https://*.tawk.to; img-src 'self' data: https://*.tawk.to https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.google.co.uk https://pagead2.googlesyndication.com; connect-src 'self' https://*.tawk.to wss://*.tawk.to https://api.web3forms.com https://www.googletagmanager.com https://www.google.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://pagead2.googlesyndication.com https://www.google.co.uk https://ad.doubleclick.net; frame-src https://*.tawk.to https://challenges.cloudflare.com https://www.googletagmanager.com; child-src https://*.tawk.to https://challenges.cloudflare.com;"
+</IfModule>
+
+# Disable directory listing
+Options -Indexes
+
+# Deny access to sensitive files
+<FilesMatch "\.(env|log|json|lock|gitignore)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# env-loader.php is only ever pulled in by js/config.php with require, which
+# reads it off disk and doesn't go through Apache, so refusing web requests is safe
+<Files "env-loader.php">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</Files>
+
+# Deny access to hidden files and directories
+<IfModule mod_rewrite.c>
+    RewriteRule (^\.|/\.) - [F]
+</IfModule>
+
+# Allow deploy.php only from GitHub webhook IPs
+# The deploy script also validates HMAC signatures in PHP as a second layer
+<Files "deploy.php">
+    <IfModule mod_authz_core.c>
+        Require ip 140.82.112.0/20
+        Require ip 185.199.108.0/22
+        Require ip 192.30.252.0/22
+        Require ip 143.55.64.0/20
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+        Allow from 140.82.112.0/20
+        Allow from 185.199.108.0/22
+        Allow from 192.30.252.0/22
+        Allow from 143.55.64.0/20
+    </IfModule>
+</Files>
+
+# Prevent PHP execution in uploads directory (if any)
+<IfModule mod_rewrite.c>
+    RewriteRule ^uploads/.*\.php$ - [F,L]
+</IfModule>

@@ -1,0 +1,23 @@
+---
+interface Props {
+  // other pages link back to the home page sections
+  home?: boolean;
+}
+
+const { home = false } = Astro.props;
+const base = home ? '' : '/';
+---
+<header class="top" id="top">
+    <a class="logo" href={home ? '#main' : '/'}><img src="/images/techlake-logo.svg" width="135" height="36" alt="Techlake"></a>
+    <button class="menu" id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
+    <nav id="nav" aria-label="Main">
+        <a href={`${base}#services`} data-go=".25">Services</a>
+        <a href={`${base}#products`}>Products</a>
+        <a href={`${base}#about`}>About</a>
+        <a class="btn" href={`${base}#contact`}>Book a call</a>
+    </nav>
+</header>
+
+<script>
+    import '../scripts/nav.ts';
+</script>

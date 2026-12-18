@@ -1,0 +1,59 @@
+---
+import SampleApp from './SampleApp.astro';
+import { SWATCHES } from '../scripts/fieldnote-data';
+---
+{/* Ships as "still": the layout with no WebGL, no JS or reduced motion.
+    The head check in index.astro marks capable browsers with html.gl; the
+    inline script below then lays the story out for scrolling ("wait") before
+    first paint, so nothing shifts when the scene arrives and turns it "live".
+    If motion.ts never runs, the timer puts the still version back. */}
+<section class="story still" id="story" aria-label="How Techlake works">
+    <script is:inline>
+        (function () {
+            const s = document.getElementById('story');
+            if (!s || !document.documentElement.classList.contains('gl')) return;
+            s.className = 'story wait';
+            setTimeout(function () {
+                if (s.dataset.motion === undefined && s.classList.contains('wait')) s.className = 'story still';
+            }, 6000);
+        })();
+    </script>
+    <div class="stage" id="stage">
+        <canvas id="gl" aria-hidden="true"></canvas>
+        <div class="step">
+            <h1>From SaaS idea to designed, buildable product.</h1>
+            <p>We help founders and product teams move from concept to developer-ready through rigorous discovery, UX/UI design and prototyping.</p>
+            <div class="row"><a class="btn" href="#contact">Book a discovery call</a><a class="btn alt" href="#services" data-go=".25">See our services</a></div>
+        </div>
+        {/* straight after the hero so Tab reaches it before the steps; it sits at the foot of the stage */}
+        <div class="jump" id="jump"><button type="button" data-go=".25">Discovery</button><button type="button" data-go=".46">Design</button><button type="button" data-go=".65">Prototype</button><button type="button" data-go=".92">System</button></div>
+        <div class="step" id="services">
+            <h2>Product discovery and strategy</h2>
+            <p>Define what to build and why. We map user needs, business goals and product scope before a single screen is designed.</p>
+        </div>
+        <div class="step">
+            <h2>UX/UI design</h2>
+            <p>Wireframes first, then polished screens. Clear, consistent interfaces your developers can build from.</p>
+        </div>
+        <div class="step">
+            <h2>MVP design and prototyping</h2>
+            <p>A complete, clickable prototype of your core product, ready for a development team or an investor. This one works. Tick off a visit.</p>
+            <p class="note">Sample app, made up for this page.</p>
+        </div>
+        <div class="step">
+            <h2>Design systems</h2>
+            <p>One source of truth for components, patterns and documentation. Change a colour once and every part follows.</p>
+            <div class="sw" id="sw" role="group" aria-label="App colour">
+                {SWATCHES.map((s, i) => (
+                    <button type="button" data-c={s.token} style={`background:var(${s.token})`} aria-label={s.name} aria-pressed={i === 0 ? 'true' : 'false'}></button>
+                ))}
+            </div>
+        </div>
+        <SampleApp />
+        <span class="cl" aria-hidden="true">User needs</span><span class="cl" aria-hidden="true">Business goals</span><span class="cl" aria-hidden="true">Product scope</span>
+    </div>
+</section>
+
+<script>
+    import '../scripts/motion.ts';
+</script>

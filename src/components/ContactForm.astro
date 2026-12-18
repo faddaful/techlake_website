@@ -1,0 +1,31 @@
+{/* ids, names and structure are what contact.ts reads; change them together */}
+<form id="form" novalidate>
+    <div class="hp" aria-hidden="true"><label for="website_url">Leave blank<input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off"></label></div>
+    <input type="hidden" name="subject" value="New enquiry from Techlake.co">
+    <div class="field">
+        <label for="nm">Name</label>
+        <input type="text" id="nm" name="name" autocomplete="name" aria-describedby="e1">
+        <span class="err" id="e1" role="alert"></span>
+    </div>
+    <div class="field">
+        <label for="em">Email</label>
+        <input type="email" id="em" name="email" autocomplete="email" aria-describedby="e2">
+        <span class="err" id="e2" role="alert"></span>
+    </div>
+    <div class="field">
+        <label for="co">Company or project (optional)</label>
+        <input type="text" id="co" name="company" autocomplete="organization">
+    </div>
+    <div class="field">
+        <label for="ms">What are you building?</label>
+        <textarea id="ms" name="message" aria-describedby="e3"></textarea>
+        <span class="err" id="e3" role="alert"></span>
+    </div>
+    <div id="ts"></div>
+    <button type="submit" class="btn" id="send">Send message</button>
+    <p id="said" role="status"></p>
+</form>
+
+<script>
+    import '../scripts/contact.ts';
+</script>
