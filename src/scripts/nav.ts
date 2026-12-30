@@ -1,5 +1,6 @@
+import { jump } from './jump';
+
 const PHONE = matchMedia('(max-width: 760px)');
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function initMenu(): (open: boolean) => void {
   const top = document.getElementById('top');
@@ -57,9 +58,10 @@ function initAnchors(close: (open: boolean) => void): void {
       if (!target.dispatchEvent(go)) return;
     }
 
-    const behavior: ScrollBehavior = calm.matches ? 'auto' : 'smooth';
-    if (target.id === 'main') scrollTo({ top: 0, behavior });
-    else target.scrollIntoView({ behavior });
+    jump((behavior) => {
+      if (target.id === 'main') scrollTo({ top: 0, behavior });
+      else target.scrollIntoView({ behavior });
+    });
 
     // match what a normal jump does for keyboard users: the next Tab starts from the target
     if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');

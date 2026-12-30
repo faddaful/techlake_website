@@ -1,3 +1,5 @@
+import { clearBottom, onKeyFocus } from './jump';
+
 // While the cookie banner is up, nothing that takes focus may end up under it (WCAG 2.4.11).
 // scroll-padding handles most of the page, but it can't lift the last few controls
 // (footer links) because the page can't scroll any further, so the body also gets
@@ -26,13 +28,10 @@ function initBannerSpace(): void {
 
   // WebKit doesn't always honour scroll-padding when focus scrolls a field into
   // view, so nudge the page if the focused element still ends up underneath
-  document.addEventListener('focusin', (e) => {
-    if (!shown() || !(e.target instanceof Element) || banner.contains(e.target)) return;
-    const el = e.target;
-    requestAnimationFrame(() => {
-      const over = el.getBoundingClientRect().bottom - banner.getBoundingClientRect().top;
-      if (over > 0) scrollBy({ top: over + 8, behavior: 'auto' });
-    });
+  onKeyFocus((el) => {
+    if (!banner.offsetHeight || banner.contains(el)) return;
+    const over = el.getBoundingClientRect().bottom - clearBottom();
+    if (over > 0) scrollBy({ top: over, behavior: 'instant' });
   });
 
   new MutationObserver(sync).observe(banner, { attributes: true, attributeFilter: ['class'] });

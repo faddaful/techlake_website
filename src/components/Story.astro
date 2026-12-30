@@ -13,8 +13,22 @@ import { SWATCHES } from '../scripts/fieldnote-data';
             const s = document.getElementById('story');
             if (!s || !document.documentElement.classList.contains('gl')) return;
             s.className = 'story wait';
+            // the services step now sits in a sticky stage, where a jump to #services
+            // lands in the wrong place. This stands in for it at the right scroll
+            // position; it comes first in the page, so its id wins. motion.ts tidies up.
+            const mark = document.createElement('div');
+            mark.id = 'services';
+            mark.className = 'mark';
+            mark.tabIndex = -1;
+            s.prepend(mark);
             setTimeout(function () {
-                if (s.dataset.motion === undefined && s.classList.contains('wait')) s.className = 'story still';
+                if (s.dataset.motion !== undefined || !s.classList.contains('wait')) return;
+                const y = mark.getBoundingClientRect().top;
+                const here = y > 0 && y < 100;
+                s.className = 'story still';
+                mark.remove();
+                // came for the services and hasn't moved since: the page just got shorter
+                if (here) document.getElementById('services').scrollIntoView();
             }, 6000);
         })();
     </script>

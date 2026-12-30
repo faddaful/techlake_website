@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { test, expect, BROKEN_MOUSE_REASON, presetConsent, projectSize, TECHLAKE_PAGES, type BlockedRequest } from './fixtures';
+import { test, expect, BROKEN_MOUSE_REASON, presetConsent, projectSize, settleStory, TECHLAKE_PAGES, type BlockedRequest } from './fixtures';
 
 // the approved wording, from the Copy section of the brief
 const BANNER_TEXT =
@@ -153,6 +153,13 @@ for (const path of TECHLAKE_PAGES) {
   });
 }
 
+const SWEEP_SIZES = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+  { width: 667, height: 375 },
+  { width: 844, height: 390 },
+];
+
 test.describe('Cookie banner layout', () => {
   test('labels stay on one line from 320px up', async ({ page }, info) => {
     test.skip(projectSize(info) !== 'phone', 'phone project sweeps the narrow widths');
@@ -169,45 +176,215 @@ test.describe('Cookie banner layout', () => {
     }
   });
 
-  test('tabbing through the page never parks focus fully behind the banner', async ({ page, browserName }, info) => {
-    test.skip(projectSize(info) !== 'phone', 'the banner covers most at phone size');
-    await page.goto('/');
-    await expect(page.locator('#cookieOverlay')).toBeVisible();
-    // let the rise-in finish so the reserved space is measured at full height
-    await page.waitForTimeout(800);
-
-    const key = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-    const hidden: string[] = [];
-    const overlapped: string[] = [];
-    for (let i = 0; i < 80; i++) {
-      await page.keyboard.press(key);
-      const r = await page.evaluate(async () => {
-        // let the focus scroll settle before measuring
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        const el = document.activeElement as HTMLElement | null;
-        const banner = document.getElementById('cookieOverlay');
-        if (!el || el === document.body || !banner) return null;
-        if (banner.contains(el)) return { inBanner: true, id: '', hidden: false, overlap: false };
-        const a = el.getBoundingClientRect();
-        const b = banner.getBoundingClientRect();
-        const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
-        const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-        const covered = (w * h) / Math.max(1, a.width * a.height);
-        const id = el.id ? '#' + el.id : el.tagName.toLowerCase() + ' "' + (el.textContent ?? '').trim().slice(0, 30) + '"';
-        return { inBanner: false, id, hidden: covered >= 0.99, overlap: covered > 0 };
-      });
-      if (!r) continue;
-      if (r.inBanner) break; // reached the banner's own buttons, the end of the page
-      if (r.hidden) {
-        hidden.push(r.id);
-        await page.screenshot({ path: info.outputPath(`hidden-${hidden.length}.png`) });
+  const cases = SWEEP_SIZES.flatMap((size) => (['the top', 'Services'] as const).map((from) => ({ size, from })));
+  for (const { size, from } of cases) {
+    test(`tabbing on from ${from} at ${size.width}x${size.height} never parks focus out of sight`, async ({ page, browserName }, info) => {
+      test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+      await page.setViewportSize(size);
+      await page.goto('/');
+      await expect(page.locator('#cookieOverlay')).toBeVisible();
+      // let the rise-in finish so the reserved space is measured at full height
+      await page.waitForTimeout(800);
+      if (from === 'Services') {
+        await settleStory(page);
+        await page.locator('#nav a[href="#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
+        // straight on with Tab, without a pause
+        await expect.poll(async () => Math.abs(await sectionOffset(page, 'services')), { timeout: 8000 }).toBeLessThanOrEqual(4);
       }
-      else if (r.overlap) overlapped.push(r.id);
-    }
-    if (overlapped.length) info.annotations.push({ type: 'partly under the banner', description: overlapped.join(', ') });
-    // WCAG 2.4.11 (AA): a focused control must not be entirely hidden
-    expect(hidden).toEqual([]);
+
+      const key = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+      const hidden: string[] = [];
+      const overlapped: string[] = [];
+      const faded: string[] = [];
+      let controls = 0;
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press(key);
+        const r = await page.evaluate(async () => {
+          // let the focus scroll settle before measuring
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const el = document.activeElement as HTMLElement | null;
+          const banner = document.getElementById('cookieOverlay');
+          if (!el || el === document.body || !banner) return null;
+          if (banner.contains(el)) return { inBanner: true, id: '', hidden: false, overlap: false };
+          const a = el.getBoundingClientRect();
+          const b = banner.getBoundingClientRect();
+          const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+          const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+          const covered = (w * h) / Math.max(1, a.width * a.height);
+          const id = el.id ? '#' + el.id : el.tagName.toLowerCase() + ' "' + (el.textContent ?? '').trim().slice(0, 30) + '"';
+          return { inBanner: false, id, hidden: covered >= 0.99, overlap: covered > 0 };
+        });
+        if (!r) continue;
+        if (r.inBanner) break; // reached the banner's own buttons, the end of the page
+        controls++;
+        // a story step fades in as the scroll eases along, so give it a moment
+        const shows = () => page.evaluate(() => Number(getComputedStyle(document.activeElement?.closest('.step') ?? document.body).opacity));
+        if ((await shows()) < 0.5) {
+          await expect.poll(shows, { timeout: 3000 }).toBeGreaterThan(0.5).catch(() => faded.push(r.id));
+        }
+        if (r.hidden) {
+          hidden.push(r.id);
+          await page.screenshot({ path: info.outputPath(`hidden-${hidden.length}.png`) });
+        } else if (r.overlap) overlapped.push(r.id);
+      }
+      if (overlapped.length) info.annotations.push({ type: 'partly under the banner', description: overlapped.join(', ') });
+      expect(controls, 'controls reached').toBeGreaterThan(15);
+      // WCAG 2.4.11 (AA): a focused control must not be entirely hidden
+      expect(hidden, 'behind the banner').toEqual([]);
+      expect(faded, 'focused while invisible').toEqual([]);
+    });
+  }
+});
+
+// px between where a section should sit (just under the header, or the Discovery
+// stage for Services in the scroll story) and where it does
+function sectionOffset(page: Page, id: string): Promise<number> {
+  return page.evaluate((id) => {
+    const story = document.getElementById('story') as HTMLElement;
+    const stage = document.getElementById('stage') as HTMLElement;
+    const live = !story.classList.contains('still');
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const want =
+      id === 'services' && live
+        ? story.offsetTop + 0.25 * (story.offsetHeight - stage.offsetHeight)
+        : (document.getElementById(id) as HTMLElement).getBoundingClientRect().top + scrollY - (document.getElementById('top') as HTMLElement).offsetHeight;
+    return Math.round(scrollY - Math.min(want, max));
+  }, id);
+}
+
+// gets there, and is still there a second later
+async function expectAtSection(page: Page, id: string): Promise<void> {
+  const off = async () => Math.abs(await sectionOffset(page, id));
+  await expect.poll(off, { timeout: 8000, message: `lands on ${id}` }).toBeLessThanOrEqual(4);
+  await page.waitForTimeout(1000);
+  expect(await off(), `still on ${id} a second later`).toBeLessThanOrEqual(4);
+}
+
+// a jump is a smooth scroll that other scripts, and the visitor, can run into
+test.describe('Things that happen during a jump', () => {
+  const press = (page: Page, href: string) => page.evaluate((h) => (document.querySelector(`#nav a[href="${h}"]`) as HTMLAnchorElement).click(), href);
+  const seen = (page: Page) =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const banner = document.getElementById('cookieOverlay') as HTMLElement;
+      const floor = banner.offsetHeight ? banner.getBoundingClientRect().top : innerHeight;
+      const roof = (document.getElementById('top') as HTMLElement).getBoundingClientRect().bottom;
+      return { control: el.tabIndex >= 0, visible: r.bottom > roof && r.top < floor };
+    });
+
+  for (const banner of [true, false]) {
+    test.describe(banner ? 'banner open' : 'banner answered', () => {
+      test.beforeEach(async ({ page }) => {
+        if (!banner) await presetConsent(page, 'rejected');
+        await page.goto('/');
+        await settleStory(page);
+        if (banner) await expect(page.locator('#cookieOverlay')).toBeVisible();
+      });
+
+      for (const href of ['#contact', '#services']) {
+        test(`Tab part of the way to ${href} finishes it, and the next control is in sight`, async ({ page, browserName }) => {
+          await press(page, href);
+          await page.waitForTimeout(120);
+          await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+          await page.waitForTimeout(300);
+          expect(await seen(page)).toEqual({ control: true, visible: true });
+          // and nothing is still moving the page
+          const y = await page.evaluate(() => scrollY);
+          await page.waitForTimeout(800);
+          expect(Math.abs((await page.evaluate(() => scrollY)) - y), 'page has stopped').toBeLessThanOrEqual(1);
+          const at = await page.evaluate(() => ({
+            opacity: Number(getComputedStyle(document.activeElement?.closest('.step') ?? document.body).opacity),
+            contact: !!document.activeElement?.closest('#contact'),
+          }));
+          expect(at.opacity, 'the step it sits in shows').toBeGreaterThan(0.5);
+          expect(at.contact, 'focus follows the link').toBe(href === '#contact');
+        });
+      }
+
+      test('a second link part of the way wins', async ({ page }) => {
+        await press(page, '#contact');
+        await page.waitForTimeout(120);
+        await press(page, '#services');
+        await expectAtSection(page, 'services');
+      });
+
+      test('Tab long after it, with the page moved since, still shows the control', async ({ page, browserName }) => {
+        await press(page, '#products');
+        await expectAtSection(page, 'products');
+        // dragging the scrollbar or finding text sends the page no input events
+        await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+        await page.waitForTimeout(200);
+        await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+        await page.waitForTimeout(300);
+        expect(await seen(page)).toEqual({ control: true, visible: true });
+      });
+    });
+  }
+
+  test('hero buttons lift clear of the banner while focused, then the copy goes back', async ({ page, browserName }, info) => {
+    test.skip(projectSize(info) !== 'phone', 'sets its own size; once per browser');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    const live = (await settleStory(page)) === 'live';
+    await expect(page.locator('#cookieOverlay')).toBeVisible();
+    await page.waitForTimeout(800);
+    const btn = page.locator('#story .step').first().locator('a:visible').first();
+    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    for (let i = 0; i < 8 && !(await btn.evaluate((b) => b === document.activeElement)); i++) await page.keyboard.press(tab);
+    await expect(btn).toBeFocused();
+    const gap = () => btn.evaluate((b) => (document.getElementById('cookieOverlay') as HTMLElement).getBoundingClientRect().top - b.getBoundingClientRect().bottom);
+    await expect.poll(gap, { message: 'whole button above the banner' }).toBeGreaterThanOrEqual(0);
+    if (!live) return;
+    await expect(page.locator('#top')).not.toHaveClass(/\bclear\b/);
+    await page.locator('#cookieReject').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#story .step').first().evaluate((el) => (el as HTMLElement).style.translate)).toBe('');
+    await expect(page.locator('#top')).toHaveClass(/\bclear\b/);
   });
+});
+
+test.describe('Menu links with the cookie banner still open', () => {
+  const PHONES = [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+    { width: 430, height: 932 },
+    { width: 667, height: 375 },
+  ];
+
+  for (const size of PHONES) {
+    test.describe(`${size.width}x${size.height}`, () => {
+      test.beforeEach(async ({ page }, info) => {
+        test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+        await page.setViewportSize(size);
+      });
+
+      for (const [name, id] of [['Services', 'services'], ['Work', 'products'], ['About', 'about'], ['Book a call', 'contact']]) {
+        test(`tapping ${name} in the menu lands on it`, async ({ page }) => {
+          await page.goto('/');
+          await settleStory(page);
+          await expect(page.locator('#cookieOverlay')).toBeVisible();
+          await page.locator('#menu').tap();
+          await page.locator('#nav').getByRole('link', { name, exact: true }).tap();
+          await expect(page.locator('#nav')).toBeHidden();
+          await expectAtSection(page, id);
+          await expect(page.locator('#cookieOverlay'), 'the banner is back').toBeVisible();
+        });
+      }
+
+      test('arriving at /#services from another page lands on it', async ({ page }) => {
+        await page.goto('/privacy-policy.html');
+        await expect(page.locator('#cookieOverlay')).toBeVisible();
+        await page.locator('#menu').tap();
+        await page.locator('#nav').getByRole('link', { name: 'Services', exact: true }).tap();
+        await page.waitForURL(/\/#services$/);
+        await page.waitForLoadState('load');
+        await settleStory(page);
+        await expect(page.locator('#cookieOverlay')).toBeVisible();
+        await expectAtSection(page, 'services');
+      });
+    });
+  }
 });
 
 test.describe('Cookie banner in phone landscape', () => {

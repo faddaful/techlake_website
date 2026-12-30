@@ -488,13 +488,38 @@ test.describe('Scroll story', () => {
     expect(await page.locator('#jump').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
   });
 
+  test('after a jump to Services, Tab carries on from the Discovery copy and Shift+Tab goes to the jump bar', async ({ page, browserName }) => {
+    const alt = browserName === 'webkit' ? 'Alt+' : '';
+    const jumpToServices = async () => {
+      await page.locator('#nav a[href="#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
+      await expect(page.locator('#story .step').nth(1)).toBeFocused();
+      // all the way there: cutting a smooth scroll short here upsets the next one in Chromium
+      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.001);
+    };
+    await jumpToServices();
+    await page.keyboard.press(`${alt}Shift+Tab`);
+    // on small landscape phones there's no jump bar, but none of these projects are that size
+    await expect(page.locator('#jump button').last()).toBeFocused();
+
+    await scrollStoryTo(page, 0);
+    await jumpToServices();
+    await page.keyboard.press(`${alt}Tab`);
+    const where = await page.evaluate(() => {
+      const copy = document.querySelectorAll('#story .step')[1];
+      const el = document.activeElement as HTMLElement;
+      return { tag: el.tagName, forward: !!(copy.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    });
+    expect(where, 'next stop is a control further down, not back at the hero').toEqual({ tag: 'BUTTON', forward: true });
+  });
+
   test('"See our services" and nav Services go to the Discovery stage', async ({ page }, info) => {
     if (projectSize(info) !== 'phone') {
       // hidden in the phone story layout
       await page.getByRole('link', { name: 'See our services' }).focus();
       await page.keyboard.press('Enter');
       await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.02);
-      await expect(page.locator('#services')).toBeFocused();
+      // the scroll position comes from a mark at the top of the story, but focus belongs on the copy
+      await expect(page.locator('#story .step').nth(1)).toBeFocused();
       await scrollStoryTo(page, 0);
       await page.waitForTimeout(300);
     }
@@ -525,6 +550,20 @@ test.describe('Arriving at /#services from another page', () => {
     await presetConsent(page, 'rejected');
   });
 
+  // the visitor ends up on Discovery and stays there. Looking once isn't enough:
+  // WebKit can redo its own jump to #services a few hundred ms after load
+  async function expectStaysOnDiscovery(page: Page): Promise<void> {
+    const mode = await settleStory(page);
+    if (mode === 'still') test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    expect(mode).toBe('live');
+    const off = async () => Math.abs((await storyProgress(page)) - STAGES.discovery);
+    await expect.poll(off, { timeout: 5000 }).toBeLessThan(0.03);
+    await page.waitForTimeout(1200);
+    expect(await off(), 'still there 1.2s later').toBeLessThan(0.03);
+    await expect.poll(() => stepOpacity(page, 1)).toBeGreaterThan(0.9);
+    await expect(page.locator('#story .step').nth(1).locator('h2')).toBeInViewport();
+  }
+
   test('lands on the Discovery stage', async ({ page }) => {
     await page.goto('/privacy-policy.html');
     const link = page.locator('#nav a[href="/#services"]');
@@ -532,12 +571,19 @@ test.describe('Arriving at /#services from another page', () => {
     await link.evaluate((a) => (a as HTMLAnchorElement).click());
     await page.waitForURL(/\/#services$/);
     await page.waitForLoadState('load');
-    const mode = await settleStory(page);
-    if (mode === 'still') test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
-    expect(mode).toBe('live');
-    await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 5000 }).toBeLessThan(0.03);
-    await expect.poll(() => stepOpacity(page, 1)).toBeGreaterThan(0.9);
-    await expect(page.locator('#services h2')).toBeInViewport();
+    await expectStaysOnDiscovery(page);
+  });
+
+  test('a late jump by the browser itself still ends on the Discovery stage', async ({ page }) => {
+    // going to the same #link again makes every engine redo its own jump, which is
+    // what WebKit does unprompted on a busy machine
+    await page.addInitScript(() => {
+      addEventListener('load', () => setTimeout(() => location.replace('#services'), 300));
+    });
+    await page.goto('/#services');
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(400);
+    await expectStaysOnDiscovery(page);
   });
 
   test('with reduced motion, lands on the services copy', async ({ page }) => {
@@ -547,7 +593,7 @@ test.describe('Arriving at /#services from another page', () => {
     await page.waitForURL(/\/#services$/);
     await page.waitForLoadState('load');
     expect(await storyMode(page)).toBe('still');
-    await expect(page.locator('#services h2')).toBeInViewport();
+    await expect(page.locator('#story .step').nth(1).locator('h2')).toBeInViewport();
   });
 });
 

@@ -526,3 +526,39 @@ export async function reachSampleApp(page: Page, stage: 'prototype' | 'system' =
   await expect.poll(() => mock.evaluate((el) => (el as HTMLElement).inert), { message: '#mock still inert' }).toBe(false);
   return mode;
 }
+
+// ---------- wide fallback font ----------
+// Until a web font arrives, or if it never does, text falls back to whatever the
+// machine has. On GitHub's runner WebKit and Firefox fall back to DejaVu Sans, 16%
+// wider than Arial (21% in bold). The Playwright image has nothing that wide, so a
+// page can overflow on one and pass on the other. This is a font with DejaVu's
+// widths that's the same everywhere: our own Archivo file at its widest, scaled down.
+const WIDE_FONT = `
+@font-face { font-family: "Wide Test"; src: url("/fonts/archivo-latin-var.woff2") format("woff2"); font-weight: 400 599; font-stretch: 125%; size-adjust: 91.4%; }
+@font-face { font-family: "Wide Test"; src: url("/fonts/archivo-latin-var.woff2") format("woff2"); font-weight: 600 700; font-stretch: 125%; size-adjust: 96.4%; }
+:root { --font: "Wide Test" !important; --font-sans: "Wide Test" !important; --font-display: "Wide Test" !important; }`;
+
+// swaps every font on the page for the wide one, and checks that it took
+export async function useWideFont(page: Page): Promise<void> {
+  await page.addStyleTag({ content: WIDE_FONT });
+  const got = await page.evaluate(async () => {
+    const widths: number[] = [];
+    for (const weight of [400, 700]) {
+      await document.fonts.load(`${weight} 16px "Wide Test"`);
+      const el = document.createElement('span');
+      el.textContent = 'Inspections, tenant vetting, and rent collection';
+      el.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;letter-spacing:0;font:${weight} 100px "Wide Test"`;
+      document.body.append(el);
+      widths.push(el.getBoundingClientRect().width);
+      el.remove();
+    }
+    await document.fonts.ready;
+    // let anything that watches sizes catch up
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return { widths, families: [document.body, document.querySelector('h1')].map((e) => e && getComputedStyle(e).fontFamily) };
+  });
+  // the same line in real DejaVu Sans: 2344px regular, 2669px bold
+  expect(Math.abs(got.widths[0] - 2344), 'regular is as wide as DejaVu Sans').toBeLessThan(25);
+  expect(Math.abs(got.widths[1] - 2669), 'bold is as wide as DejaVu Sans').toBeLessThan(25);
+  for (const f of got.families) expect(f, 'the page uses it').toContain('Wide Test');
+}

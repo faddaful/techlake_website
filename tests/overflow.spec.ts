@@ -1,4 +1,5 @@
-import { test, expect, presetConsent, projectSize, layoutReport, TECHLAKE_PAGES } from './fixtures';
+import type { Page } from '@playwright/test';
+import { test, expect, presetConsent, projectSize, layoutReport, useWideFont, TECHLAKE_PAGES } from './fixtures';
 
 // Every page at every supported width, plus phone landscape and 200% zoom
 // stand-ins, in every browser. Runs once per browser, from the phone project.
@@ -28,6 +29,24 @@ const SIZES: Size[] = [
 ];
 
 const PAGES = [...TECHLAKE_PAGES];
+
+async function expectCribfinFits(page: Page): Promise<void> {
+  const report = await layoutReport(page);
+  expect.soft(report.scrollWidthOver, 'document wider than the viewport').toBeLessThanOrEqual(0);
+  expect.soft(report.scrolledX, 'page scrolls sideways').toBe(0);
+  expect.soft(report.cutOff, 'text crossing the viewport edge').toEqual([]);
+  // the hero clips its overflow, so check its boxes and not just its text
+  const off = await page.locator('.cf-hero-content, .cf-hero-content *').evaluateAll((els) =>
+    els
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5);
+      })
+      .map((e) => `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`),
+  );
+  expect(off, 'hero content off screen').toEqual([]);
+  expect(await page.locator('.cf-hero-content').count(), 'hero found').toBeGreaterThan(0);
+}
 
 test.describe('No sideways overflow or cut-off text', () => {
   test.beforeEach(async ({ page }, info) => {
@@ -60,20 +79,33 @@ test.describe('No sideways overflow or cut-off text', () => {
       await page.goto('/cribfin/');
       await page.waitForLoadState('load');
       await page.evaluate(() => document.fonts.ready);
-      const report = await layoutReport(page);
-      expect.soft(report.scrollWidthOver, 'document wider than the viewport').toBeLessThanOrEqual(0);
-      expect.soft(report.scrolledX, 'page scrolls sideways').toBe(0);
-      expect.soft(report.cutOff, 'text crossing the viewport edge').toEqual([]);
-      // the hero clips its overflow, so check its boxes and not just its text
-      const off = await page.locator('.cf-hero-content, .cf-hero-content *').evaluateAll((els) =>
-        els.filter((e) => {
-          const r = e.getBoundingClientRect();
-          return r.width > 0 && (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5);
-        }).map((e) => `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`),
-      );
-      expect(off, 'hero content off screen').toEqual([]);
-      expect(await page.locator('.cf-hero-content').count(), 'hero found').toBeGreaterThan(0);
+      await expectCribfinFits(page);
     });
+  }
+});
+
+// visitors see the fallback until the web font loads, and /cribfin/ gets its font
+// from Google, so a slow or blocked connection leaves it on the fallback for good
+test.describe('No sideways overflow with a wide fallback font', () => {
+  for (const width of [320, 340, 360, 375, 390, 414, 430]) {
+    for (const path of [...PAGES, '/cribfin/']) {
+      test(`${path} at ${width}`, async ({ page }, info) => {
+        test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+        await presetConsent(page, 'rejected');
+        await page.setViewportSize({ width, height: 740 });
+        await page.goto(path);
+        await page.waitForLoadState('load');
+        await useWideFont(page);
+        if (path === '/cribfin/') {
+          await expectCribfinFits(page);
+          return;
+        }
+        const report = await layoutReport(page);
+        expect.soft(report.scrollWidthOver, 'document wider than the viewport').toBeLessThanOrEqual(0);
+        expect.soft(report.scrolledX, 'page scrolls sideways').toBe(0);
+        expect(report.cutOff, 'text crossing the viewport edge').toEqual([]);
+      });
+    }
   }
 });
 

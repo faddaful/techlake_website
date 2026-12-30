@@ -696,10 +696,7 @@ h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
     .cf-footer-bottom { flex-direction: column; align-items: flex-start; }
     .cf-footer-links { gap: 1rem; }
     .cf-whatsapp-float { bottom: 1.25rem; left: 1.25rem; }
-}
-
-/* the longest button labels are wider than a 320px screen, and nowrap made them
-   push the hero text off the edge */
-@media (max-width: 359px) {
-    .cf-btn { white-space: normal; text-align: center; }
+    /* a nowrap label sets a minimum width for the whole hero. In a wide fallback font
+       the longest ones don't fit a phone, so let them wrap when they need to */
+    .cf-btn { white-space: normal; text-align: center; text-wrap: balance; }
 }

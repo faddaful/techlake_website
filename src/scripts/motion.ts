@@ -8,6 +8,7 @@
 // Anything that goes wrong drops back to still.
 import type { FailReason, Lake } from './scene';
 import { cssMs } from './css-time';
+import { clearBottom, finishJump, jump as jumpTo, onKeyFocus, relandJump } from './jump';
 
 // also read by the inline head check, so a slow device stays still for the visit
 const STILL_FLAG = 'tl-still';
@@ -51,6 +52,8 @@ function run(
   story.dataset.motion = '';
 
   const steps = [...story.querySelectorAll<HTMLElement>('.step')];
+  const services = steps[1];
+  const mark = story.querySelector<HTMLElement>('.mark');
   const labels = [...story.querySelectorAll<HTMLElement>('.cl')];
   const bar = [...jump.querySelectorAll<HTMLButtonElement>('button[data-go]')];
   const damp = cssMs(getComputedStyle(document.documentElement).getPropertyValue('--scroll-damp'), 110);
@@ -65,7 +68,8 @@ function run(
   let stageH = 0;
   // the jump bar's own fade from the story progress, before it leaves with the stage
   let jumpIn = 0;
-  let steerUntil = 0;
+  // copy raised clear of the cookie banner, up under the header
+  let lifted = false;
 
   const measure = (): void => {
     // not rect.top + scrollY: while a page is loading at a #link, Chromium redoes its
@@ -135,7 +139,7 @@ function run(
   // or the last step and the app would slide up under a see-through bar.
   // 1px spare, because scrollY can round past the end
   const header = (): void => {
-    top?.classList.toggle('clear', mode !== 'still' && scrollY <= top0 + range + 1);
+    top?.classList.toggle('clear', mode !== 'still' && !lifted && scrollY <= top0 + range + 1);
   };
 
   // eased so the scene moves like something with weight, not 1:1 with the wheel
@@ -149,13 +153,15 @@ function run(
   };
 
   const go = (v: number, focus?: HTMLElement | null): void => {
-    // smooth scrolling passes through faded steps; don't let focusin yank it
-    steerUntil = performance.now() + 1500;
     if (focus) {
       if (!focus.hasAttribute('tabindex')) focus.setAttribute('tabindex', '-1');
       focus.focus({ preventScroll: true });
     }
-    scrollTo({ top: at(v), behavior: calm.matches ? 'auto' : 'smooth' });
+    jumpTo((behavior) => {
+      // the story can drop to still on the way there
+      if (mode === 'still') steps[STOPS.indexOf(v)]?.scrollIntoView({ behavior });
+      else scrollTo({ top: at(v), behavior });
+    });
   };
 
   function toStill(why: FailReason | 'error' | 'calm'): void {
@@ -180,11 +186,15 @@ function run(
     lake = null;
     mode = 'still';
     story.className = 'story still';
+    // the step is a normal block again, so it can be the link target itself
+    mark?.remove();
+    services.id = 'services';
     for (const el of [...steps, ...labels, mock, jump]) {
       el.style.removeProperty('opacity');
       el.style.removeProperty('pointer-events');
       el.style.removeProperty('left');
       el.style.removeProperty('top');
+      el.style.removeProperty('translate');
     }
     for (const prop of ['--w', '--f', '--e']) mock.style.removeProperty(prop);
     mock.inert = false;
@@ -196,23 +206,26 @@ function run(
     header();
     measure();
 
+    // on the way somewhere: go there, not to the step that was passing by
+    if (finishJump()) {
+      requestAnimationFrame(() => relandJump());
+      return;
+    }
     if (y <= top0) return;
     if (inStory) steps[showing]?.scrollIntoView({ block: 'start', behavior: 'instant' });
     else scrollTo({ top: top0 + storyH + below, behavior: 'instant' });
   }
 
   measure();
-  // a link from another page to /#services: the browser's own jump lands
-  // somewhere inside the sticky stage, and where differs by engine. Put it on the
-  // services stage. Some engines jump after this runs, so check again after load.
-  // Reloads and back/forward keep the browser's restored position.
-  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-  const toServices = (): void => {
-    if (location.hash !== '#services' || (nav && nav.type !== 'navigate')) return;
-    if (Math.abs(target() - STOPS[1]) > 0.03) scrollTo({ top: at(STOPS[1]), behavior: 'instant' });
-  };
-  toServices();
-  addEventListener('load', () => requestAnimationFrame(toServices), { once: true });
+  // any jump to #services, ours or the browser's, scrolls to the mark. Pass the focus
+  // on to the copy, so Tab and screen readers carry on from there.
+  if (mark && services) {
+    services.removeAttribute('id');
+    services.tabIndex = -1;
+    const passFocus = (): void => services.focus({ preventScroll: true });
+    mark.addEventListener('focus', passFocus);
+    if (document.activeElement === mark) passFocus();
+  }
   p = target();
   apply(p);
   header();
@@ -237,17 +250,31 @@ function run(
   }).observe(story);
 
   // keyboard: tabbing into a faded step brings it into view
-  steps.forEach((el, i) => {
-    el.addEventListener('focusin', (e) => {
-      if (mode === 'still' || performance.now() < steerUntil) return;
-      if (Number(el.style.opacity) < 0.5) scrollTo({ top: at(STOPS[i]), behavior: 'instant' });
-      // the open cookie banner covers the foot of the sticky stage, and scroll-padding
-      // can't move a sticky box. The last step stays visible past the end of the
-      // story, so scroll on until the stage carries it clear of the banner.
-      const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
-      const over = (e.target as Element).getBoundingClientRect().bottom - (innerHeight - pad);
-      if (over > 0 && i === steps.length - 1) scrollTo({ top: Math.max(scrollY, at(1)) + over, behavior: 'instant' });
-    });
+  onKeyFocus((control) => {
+    const i = steps.findIndex((el) => el.contains(control));
+    if (mode === 'still' || i < 0) return;
+    // where the scroll is, not the opacity, which eases along behind it
+    const [from, to] = WINDOWS[i];
+    if (target() < from || target() > to) scrollTo({ top: at(STOPS[i]), behavior: 'instant' });
+    // the open cookie banner covers the foot of the sticky stage, and scrolling
+    // can't move a sticky box. The last step stays visible past the end of the
+    // story, so scroll on until the stage carries it clear of the banner. The others
+    // would fade, so lift the copy instead, for as long as the control has focus.
+    const over = control.getBoundingClientRect().bottom - clearBottom();
+    if (over <= 0) return;
+    if (i === steps.length - 1) {
+      scrollTo({ top: Math.max(scrollY, at(1)) + over, behavior: 'instant' });
+      return;
+    }
+    steps[i].style.translate = `0 ${-over}px`;
+    lifted = true;
+    header();
+    const lower = (): void => {
+      steps[i].style.removeProperty('translate');
+      lifted = false;
+      header();
+    };
+    control.addEventListener('blur', lower, { once: true });
   });
 
   jump.addEventListener('click', (e) => {
