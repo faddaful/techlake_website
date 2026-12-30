@@ -9,7 +9,7 @@ declare global {
   const TURNSTILE_VIA_WEB3FORMS: boolean | undefined;
   interface Window {
     turnstile?: {
-      render(el: string | HTMLElement, opts: { sitekey: string; theme?: string }): string | undefined;
+      render(el: string | HTMLElement, opts: { sitekey: string; theme?: string; size?: 'normal' | 'compact' }): string | undefined;
       reset(id?: string): void;
     };
   }
@@ -19,6 +19,8 @@ const ENDPOINT = 'https://api.web3forms.com/submit';
 const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const SITEKEY = '0x4AAAAAAD0ibo2vWj5a3j8h';
 const TIMEOUT_MS = 20000;
+// Cloudflare's normal box is a fixed 300x65 and never shrinks; compact is 150x140
+const NORMAL_WIDTH = 300;
 // the hidden input Cloudflare's widget adds to the form
 const TOKEN_FIELD = 'cf-turnstile-response';
 // where Web3Forms Pro reads the token. their Turnstile docs don't name a field; their
@@ -52,7 +54,9 @@ function loadTurnstile(): void {
   // is loaded async. with render=explicit the global exists once the script runs.
   s.onload = () => {
     const mount = document.getElementById('ts');
-    if (mount && window.turnstile) widgetId = window.turnstile.render(mount, { sitekey: SITEKEY, theme: 'dark' });
+    if (!mount || !window.turnstile) return;
+    const size = mount.clientWidth < NORMAL_WIDTH ? 'compact' : 'normal';
+    widgetId = window.turnstile.render(mount, { sitekey: SITEKEY, theme: 'dark', size });
   };
   document.head.append(s);
 }

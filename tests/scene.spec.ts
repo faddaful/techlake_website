@@ -6,10 +6,15 @@ import {
   projectSize,
   projectBrowser,
   settleStory,
+  settleStoryAt,
+  installFrameClock,
+  holdFrames,
+  stepFrame,
   storyMode,
   storyProgress,
   scrollStoryTo,
   webglAvailable,
+  touchScrollWorks,
   NO_WEBGL_REASON,
   STAGES,
 } from './fixtures';
@@ -62,12 +67,15 @@ function trackRequests(page: Page): string[] {
   return seen;
 }
 
-test.describe('Lake scene', () => {
+test.describe('Lake scene, every pixel drawn', () => {
+  // the one check here that the real, full-size scene starts on this renderer
+  test.use({ lakeRender: 'full' });
   test.beforeEach(async ({ page }) => {
     await presetConsent(page, 'rejected');
   });
 
   test('html.gl is set before first paint and the story goes live', async ({ page }) => {
+    test.slow();
     const seen = trackRequests(page);
     await page.goto('/');
     // the head check runs before the body is parsed, so this holds at DOMContentLoaded
@@ -86,6 +94,12 @@ test.describe('Lake scene', () => {
     expect(size[0]).toBeGreaterThan(1);
     expect(size[1]).toBeGreaterThan(1);
     expect(seen.filter((p) => SCENE_CHUNK.test(p))).toHaveLength(1);
+  });
+});
+
+test.describe('Lake scene', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
   });
 
   test('the scene chunk is loaded after load, not with the page', async ({ page }) => {
@@ -219,14 +233,130 @@ test.describe('Lake scene', () => {
     expect(seen.filter((p) => SCENE_CHUNK.test(p))).toEqual([]);
   });
 
+  // Both of these really hold the main thread: the scene times long gaps with
+  // performance.now(), so a made-up frame timestamp proves nothing.
+  async function blockFrames(page: Page, ms: number, frames: number): Promise<void> {
+    await page.evaluate(
+      ({ ms, frames }) => {
+        const w = window as unknown as { __held: number };
+        w.__held = 0;
+        const hold = () => {
+          const until = performance.now() + ms;
+          while (performance.now() < until);
+          if (++w.__held < frames) requestAnimationFrame(hold);
+        };
+        requestAnimationFrame(hold);
+      },
+      { ms, frames },
+    );
+  }
+
+  test('a device that takes 450ms a frame goes still and stays still for the session', async ({ page }) => {
+    test.slow();
+    await page.goto('/');
+    await requireLive(page);
+    await scrollStoryTo(page, STAGES.design);
+    // two sets of six long frames, one to drop the scale and one to give up, plus the 2.5s warm-up
+    await blockFrames(page, 450, 40);
+    await expect(page.locator('#story')).toHaveClass('story still', { timeout: 40_000 });
+    const held = await page.evaluate(() => (window as unknown as { __held: number }).__held);
+    expect(held, 'gave up before the frames ran out').toBeLessThan(40);
+    expect(await page.evaluate(() => sessionStorage.getItem('tl-still'))).toBe('1');
+    expect(await mockInert(page)).toBe(false);
+    await expect(page.locator('#top')).not.toHaveClass(/\bclear\b/);
+    await page.reload();
+    await page.waitForLoadState('load');
+    await expect(page.locator('#story')).toHaveClass('story still');
+  });
+
+  test('a steady 30fps, as battery savers cap it, keeps the lake at full resolution', async ({ page }) => {
+    await installFrameClock(page);
+    await page.goto('/');
+    await requireLive(page);
+    await holdFrames(page);
+    const width = () => page.locator('#gl').evaluate((c) => (c as HTMLCanvasElement).width);
+    const before = await width();
+    // jump the frame clock well ahead first: past the warm-up, and far enough that
+    // a busy machine can't catch it up and stretch the gaps
+    await stepFrame(page, 60_000);
+    const drawn = await page.evaluate(() => {
+      const { step } = (window as unknown as { __clock: { step: (ms: number) => number } }).__clock;
+      let n = 0;
+      for (let i = 0; i < 400; i++) n += step(1000 / 30);
+      return n;
+    });
+    expect(drawn, 'frames drawn').toBeGreaterThanOrEqual(400);
+    expect(await storyMode(page)).toBe('live');
+    expect(await width(), 'canvas width').toBe(before);
+    expect(await page.evaluate(() => sessionStorage.getItem('tl-still'))).toBeNull();
+  });
+
+  test('one long gap, like a laptop waking, does not end the scene', async ({ page }) => {
+    await page.goto('/');
+    await requireLive(page);
+    // past the warm-up, when gaps start to count
+    await page.waitForTimeout(3000);
+    await blockFrames(page, 2000, 1);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __held: number }).__held)).toBe(1);
+    await page.waitForTimeout(1000);
+    expect(await storyMode(page)).toBe('live');
+    expect(await page.evaluate(() => sessionStorage.getItem('tl-still'))).toBeNull();
+  });
+
   test('rendering stops once the story is scrolled off screen', async ({ page }) => {
     await countRaf(page);
     await page.goto('/');
     await requireLive(page);
-    expect(await countFrames(page, 1000), 'running on the first screen').toBeGreaterThan(10);
+    // frame rate depends on the machine, so wait for the frames and time them
+    const frames = () => page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+    const from = await frames();
+    const began = Date.now();
+    await expect.poll(frames, { message: 'running on the first screen', timeout: 15_000 }).toBeGreaterThan(from + 10);
+    // off screen, watch for at least as long as those frames took to draw
+    const watch = Math.max(1000, Date.now() - began);
     await page.evaluate(() => document.getElementById('contact')?.scrollIntoView({ behavior: 'instant' }));
     await page.waitForTimeout(500);
-    expect(await countFrames(page, 1000), 'still drawing off screen').toBeLessThan(5);
+    expect(await countFrames(page, watch), 'still drawing off screen').toBeLessThan(5);
+  });
+
+  test('a late first frame does not break the story', async ({ page }) => {
+    // on a busy device the first frame's timestamp can be older than the moment
+    // the scene asked for it, so the first step in time is negative
+    await page.addInitScript(() => {
+      let late = false;
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        if (this.id === 'gl') late = true;
+        return (getContext as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof getContext;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        const back = late ? 200 : 0;
+        late = false;
+        return raf((t) => cb(t - back));
+      };
+    });
+    await page.goto('/');
+    await requireLive(page);
+    await scrollStoryTo(page, STAGES.prototype);
+    await expect.poll(() => stepOpacity(page, 3), { message: 'Prototype step shows' }).toBeGreaterThan(0.9);
+    expect(await stepOpacity(page, 0), 'hero has gone').toBeLessThan(0.1);
+  });
+
+  test('the story eases towards the scroll position', async ({ page }) => {
+    await installFrameClock(page);
+    await page.goto('/');
+    await requireLive(page);
+    await holdFrames(page);
+    // run the frame clock well ahead, or a stall on a busy machine lets the real
+    // clock catch up and the 16ms frame below turns into a long one
+    await stepFrame(page, 60_000);
+    await scrollStoryTo(page, STAGES.discovery);
+    // one frame in, a story with weight has barely started to move
+    await stepFrame(page, 16);
+    expect(await stepOpacity(page, 1), 'Discovery one frame after the jump').toBeLessThan(0.1);
+    await settleStoryAt(page, STAGES.discovery);
+    expect(await stepOpacity(page, 1), 'Discovery once settled').toBeGreaterThan(0.9);
   });
 
   test('device pixel ratio is capped at 2', async ({ browser, browserName }, info) => {
@@ -288,18 +418,40 @@ test.describe('Scroll story', () => {
     await expect.poll(() => mockInert(page), { message: 'back at discovery' }).toBe(true);
   });
 
-  test('the header is clear over the story and solid after it', async ({ page }) => {
+  test('the header is clear while the stage is pinned and solid as soon as it leaves', async ({ page }) => {
     const top = page.locator('#top');
+    // px past the point where the stage stops being pinned
+    const pastEnd = (px: number) =>
+      page.evaluate((px) => {
+        const story = document.getElementById('story') as HTMLElement;
+        const stage = document.getElementById('stage') as HTMLElement;
+        scrollTo({ top: story.offsetTop + story.offsetHeight - stage.offsetHeight + px, behavior: 'instant' });
+      }, px);
+    const stageTop = () => page.evaluate(() => Math.round((document.getElementById('stage') as HTMLElement).getBoundingClientRect().top));
+
     await expect(top).toHaveClass(/\bclear\b/);
     await scrollStoryTo(page, 0.5);
     await expect(top).toHaveClass(/\bclear\b/);
-    await page.evaluate(() => {
-      const s = (document.getElementById('story') as HTMLElement);
-      scrollTo({ top: s.getBoundingClientRect().bottom + scrollY + 50, behavior: 'instant' });
-    });
-    await expect(top).not.toHaveClass(/\bclear\b/);
+    await pastEnd(-4);
+    await expect(top, 'last moment pinned').toHaveClass(/\bclear\b/);
+    expect(await stageTop()).toBe(0);
+    await pastEnd(8);
+    await expect(top, 'stage has moved 8px').not.toHaveClass(/\bclear\b/);
+    expect(await stageTop()).toBeLessThan(0);
     // the bar fades in over the UI transition
-    await expect.poll(() => top.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    const alpha = () =>
+      top.evaluate((el) => {
+        const s = getComputedStyle(el);
+        // a colour with no alpha part is opaque
+        const parts = s.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
+        return (s.backgroundColor === 'transparent' ? 0 : (parts[3] ?? 1)) * Number(s.opacity);
+      });
+    await expect.poll(alpha, { message: 'solid bar is fully opaque' }).toBe(1);
+    // still solid as the app and the last step pass under it, and beyond
+    for (const px of [200, 500, 1500]) {
+      await pastEnd(px);
+      await expect(top, `${px}px on`).not.toHaveClass(/\bclear\b/);
+    }
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     await expect(top).toHaveClass(/\bclear\b/);
   });
@@ -436,14 +588,7 @@ test.describe('Touch over the stage', () => {
   test('a swipe over the stage scrolls the page', async ({ page, browserName }, info) => {
     test.skip(browserName !== 'chromium', 'real touch gestures need CDP, which only Chromium has');
     test.skip(projectSize(info) === 'desktop', 'touch sizes only');
-    // some headless builds (Linux CI) don't scroll for synthetic touch at all; check on a blank page first
-    const probe = await page.context().newPage();
-    await probe.setContent('<div style="height:5000px"></div>');
-    const probeCdp = await page.context().newCDPSession(probe);
-    await probeCdp.send('Input.synthesizeScrollGesture', { x: 100, y: 400, yDistance: -300, gestureSourceType: 'touch', speed: 800 });
-    const probeMoved = await probe.evaluate(() => scrollY);
-    await probe.close();
-    test.skip(probeMoved < 100, 'synthetic touch scrolling does nothing in this browser build, even on a blank page');
+    test.skip(!(await touchScrollWorks(page)), 'synthetic touch scrolling does nothing in this browser build, even on a blank page');
     await page.goto('/');
     await requireLive(page);
     const cdp = await page.context().newCDPSession(page);

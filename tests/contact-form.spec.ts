@@ -141,7 +141,8 @@ test.describe('Contact form', () => {
     await openForm(page);
 
     const opts = await page.evaluate(() => (window as unknown as { __turnstile: { lastOpts: unknown } }).__turnstile.lastOpts);
-    expect(opts, 'turnstile.render gets a sitekey').toEqual({ hasSitekey: true });
+    const size = await page.locator('#ts').evaluate((el) => (el.clientWidth < 300 ? 'compact' : 'normal'));
+    expect(opts, 'turnstile.render gets a sitekey and a size that fits').toEqual({ hasSitekey: true, size });
 
     await fillValid(page);
     await page.click('#send');

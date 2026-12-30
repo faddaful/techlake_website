@@ -54,14 +54,27 @@ test.describe('No sideways overflow or cut-off text', () => {
     }
   }
 
-  test('/cribfin/ overflow is recorded (out of scope, never fails)', async ({ page }, info) => {
-    await page.goto('/cribfin/');
-    await page.waitForLoadState('load');
-    const { scrollWidthOver } = await layoutReport(page);
-    const px = Math.max(0, scrollWidthOver);
-    info.annotations.push({ type: 'cribfin-overflow', description: `${px}px` });
-    console.log(`[${info.project.name}] /cribfin/ sideways overflow: ${px}px`);
-  });
+  for (const size of SIZES) {
+    test(`/cribfin/ at ${size.label}`, async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.goto('/cribfin/');
+      await page.waitForLoadState('load');
+      await page.evaluate(() => document.fonts.ready);
+      const report = await layoutReport(page);
+      expect.soft(report.scrollWidthOver, 'document wider than the viewport').toBeLessThanOrEqual(0);
+      expect.soft(report.scrolledX, 'page scrolls sideways').toBe(0);
+      expect.soft(report.cutOff, 'text crossing the viewport edge').toEqual([]);
+      // the hero clips its overflow, so check its boxes and not just its text
+      const off = await page.locator('.cf-hero-content, .cf-hero-content *').evaluateAll((els) =>
+        els.filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && (r.left < -0.5 || r.right > document.documentElement.clientWidth + 0.5);
+        }).map((e) => `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`),
+      );
+      expect(off, 'hero content off screen').toEqual([]);
+      expect(await page.locator('.cf-hero-content').count(), 'hero found').toBeGreaterThan(0);
+    });
+  }
 });
 
 test.describe('Form inputs and targets', () => {

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, presetConsent, projectSize, TECHLAKE_PAGES } from './fixtures';
 
-const LINKS = ['Services', 'Products', 'About', 'Book a call'];
+const LINKS = ['Services', 'Work', 'About', 'Book a call'];
 
 async function inertState(page: Page): Promise<Record<string, boolean>> {
   return page.evaluate(() => ({
@@ -152,6 +152,7 @@ test.describe('Desktop nav', () => {
   test('links on other pages go back to home sections', async ({ page }) => {
     await page.goto('/privacy-policy.html');
     await expect(page.locator('#nav').getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/#services');
+    await expect(page.locator('#nav').getByRole('link', { name: 'Work', exact: true })).toHaveAttribute('href', '/#products');
     await page.locator('#nav').getByRole('link', { name: 'About' }).focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/#about$/);

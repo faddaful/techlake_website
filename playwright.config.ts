@@ -47,6 +47,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // the default is half the cores. Most tests barely use the CPU now that the lake
+  // is clipped on software renderers (see lakeRender in tests/fixtures.ts)
+  workers: process.env.CI ? '75%' : undefined,
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
     baseURL: BASE_URL,

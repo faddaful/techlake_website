@@ -7,6 +7,7 @@
 //   live   the lake is running and both shader programs linked
 // Anything that goes wrong drops back to still.
 import type { FailReason, Lake } from './scene';
+import { cssMs } from './css-time';
 
 // also read by the inline head check, so a slow device stays still for the visit
 const STILL_FLAG = 'tl-still';
@@ -52,7 +53,7 @@ function run(
   const steps = [...story.querySelectorAll<HTMLElement>('.step')];
   const labels = [...story.querySelectorAll<HTMLElement>('.cl')];
   const bar = [...jump.querySelectorAll<HTMLButtonElement>('button[data-go]')];
-  const damp = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scroll-damp')) || 110;
+  const damp = cssMs(getComputedStyle(document.documentElement).getPropertyValue('--scroll-damp'), 110);
 
   let mode: 'wait' | 'live' | 'still' = 'wait';
   let lake: Lake | null = null;
@@ -67,7 +68,9 @@ function run(
   let steerUntil = 0;
 
   const measure = (): void => {
-    top0 = story.getBoundingClientRect().top + scrollY;
+    // not rect.top + scrollY: while a page is loading at a #link, Chromium redoes its
+    // jump on every layout read, so the two can come from different scroll positions
+    top0 = story.offsetTop;
     storyH = story.offsetHeight;
     // the stage has a min-height, so it can be taller than the window
     stageH = stage.offsetHeight;
@@ -128,16 +131,19 @@ function run(
     dom(v);
   };
 
-  // the header is clear over the story and solid once you're past it
+  // clear while the stage is pinned, solid as soon as it starts to scroll away,
+  // or the last step and the app would slide up under a see-through bar.
+  // 1px spare, because scrollY can round past the end
   const header = (): void => {
-    top?.classList.toggle('clear', mode !== 'still' && scrollY < top0 + storyH - 90);
+    top?.classList.toggle('clear', mode !== 'still' && scrollY <= top0 + range + 1);
   };
 
   // eased so the scene moves like something with weight, not 1:1 with the wheel
   const progress = (dt: number): number => {
     const g = target();
-    p += (g - p) * (1 - Math.exp(-Math.min(dt, 100) / damp));
-    if (Math.abs(g - p) < 2e-4) p = g;
+    p += (g - p) * (1 - Math.exp(-Math.min(Math.max(dt, 0), 100) / damp));
+    // the second test: a bad number here would otherwise stick for the whole visit
+    if (Math.abs(g - p) < 2e-4 || !Number.isFinite(p)) p = g;
     apply(p);
     return p;
   };

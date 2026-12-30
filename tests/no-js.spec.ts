@@ -80,7 +80,7 @@ test.describe('Without JavaScript', () => {
     if (projectSize(info) === 'phone') {
       // no menu button without JS: the links sit in a row instead
       await expect(page.locator('#menu')).toBeHidden();
-      for (const name of ['Services', 'Products', 'About']) {
+      for (const name of ['Services', 'Work', 'About']) {
         await expect(page.locator('#nav').getByRole('link', { name, exact: true })).toBeVisible();
       }
     }

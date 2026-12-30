@@ -250,6 +250,23 @@ test.describe('Cookie banner in phone landscape', () => {
 
 // /cribfin/ keeps its own banner, but shares the cookie_consent choice
 test.describe('Cookie choices on /cribfin/', () => {
+  test('the banner names Google Ads and Tawk.to, and links to the privacy policy', async ({ page }) => {
+    await page.goto('/cribfin/');
+    const banner = page.locator('#cfCookieOverlay');
+    await expect(banner).toBeVisible();
+    await expect(banner.locator('.cf-cookie-title')).toHaveText('We value your privacy');
+    await expect(banner.locator('p')).toHaveText(
+      "We'd like to load Google Ads, to measure which of our ads work, and Tawk.to, for live chat. Both set cookies. " +
+        "If you reject them, they don't load at all. You can change your mind any time from \"Cookie settings\" at the bottom of this page. " +
+        'See our Privacy Policy for details.',
+    );
+    await expect(page.locator('#cfCookieAccept')).toHaveText('Accept all');
+    await expect(page.locator('#cfCookieReject')).toHaveText('Reject optional');
+    const policy = await banner.locator('a').evaluate((a) => (a as HTMLAnchorElement).href);
+    expect(new URL(policy).pathname).toBe('/privacy-policy.html');
+    expect((await page.request.get(policy)).status()).toBe(200);
+  });
+
   test('nothing from Google or Tawk before a choice or after Reject', async ({ page, blocked }) => {
     await page.goto('/cribfin/');
     await page.waitForLoadState('load');
@@ -291,5 +308,102 @@ test.describe('Cookie choices on /cribfin/', () => {
     await page.goto('/cribfin/');
     await expect.poll(() => google(blocked).length).toBeGreaterThan(0);
     await expect(page.locator('#cfCookieOverlay')).toBeHidden();
+  });
+});
+
+// the footer button brings the banner back, whatever was chosen before
+test.describe('Cookie settings on /cribfin/', () => {
+  const settings = '#cfCookieSettings';
+  const choice = (page: Page) => page.evaluate(() => localStorage.getItem('cookie_consent'));
+
+  test('is a real button in the footer, big enough to press', async ({ page }) => {
+    await page.goto('/cribfin/');
+    const btn = page.locator(`footer ${settings}`);
+    await expect(btn).toHaveText('Cookie settings');
+    await expect(btn).toHaveAttribute('type', 'button');
+    const box = await btn.boundingBox();
+    expect(Math.min(box?.height ?? 0, box?.width ?? 0)).toBeGreaterThanOrEqual(24);
+  });
+
+  test('Rejected, then Accept: loads both, focus goes in and comes back', async ({ page, blocked }) => {
+    // set once and not on every load, so the new choice survives
+    await page.goto('/cribfin/');
+    await page.evaluate(() => localStorage.setItem('cookie_consent', 'rejected'));
+    await page.reload();
+    await page.waitForLoadState('load');
+    await expect(page.locator('#cfCookieOverlay')).toBeHidden();
+    await press(page, settings);
+    await expect(page.locator('#cfCookieOverlay')).toBeVisible();
+    await expect(page.locator('#cfCookieAccept')).toBeFocused();
+    expect(google(blocked)).toEqual([]);
+    expect(tawk(blocked)).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cfCookieOverlay')).toBeHidden();
+    await expect(page.locator(settings)).toBeFocused();
+    expect(await choice(page)).toBe('accepted');
+    await expect.poll(() => google(blocked).length).toBeGreaterThan(0);
+    await expect.poll(() => tawk(blocked).length).toBeGreaterThan(0);
+  });
+
+  test('Rejected, then Reject again: nothing loads and focus comes back', async ({ page, blocked }) => {
+    await presetConsent(page, 'rejected');
+    await page.goto('/cribfin/');
+    await press(page, settings);
+    await expect(page.locator('#cfCookieOverlay')).toBeVisible();
+    await press(page, '#cfCookieReject');
+    await expect(page.locator('#cfCookieOverlay')).toBeHidden();
+    await expect(page.locator(settings)).toBeFocused();
+    await page.waitForTimeout(500);
+    expect(google(blocked)).toEqual([]);
+    expect(tawk(blocked)).toEqual([]);
+  });
+
+  test('Accepted, then Reject: clears what they left, reloads, and nothing loads again, here or on /', async ({ page, blocked }) => {
+    await page.goto('/cribfin/');
+    await page.evaluate(() => localStorage.setItem('cookie_consent', 'accepted'));
+    await page.reload();
+    await expect.poll(() => google(blocked).length).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      document.cookie = '_gcl_au=test; path=/';
+      document.cookie = 'twk_test=test; path=/';
+      document.cookie = 'keep_me=test; path=/';
+      localStorage.setItem('twk_test', '1');
+      (window as unknown as { __before?: boolean }).__before = true;
+    });
+    await press(page, settings);
+    await expect(page.locator('#cfCookieAccept')).toBeFocused();
+    await press(page, '#cfCookieReject');
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __before?: boolean }).__before ?? false).catch(() => true), { message: 'page reloads' })
+      .toBe(false);
+    await page.waitForLoadState('load');
+    blocked.length = 0;
+
+    expect(await choice(page)).toBe('rejected');
+    const names = await page.evaluate(() => document.cookie.split(';').map((c) => c.split('=')[0].trim()));
+    expect(names).toContain('keep_me');
+    expect(names.filter((n) => /^(_gcl|twk)/.test(n))).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('twk_test'))).toBeNull();
+
+    for (const path of ['/cribfin/', '/']) {
+      await page.goto(path);
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(1000);
+      await expect(page.locator('#cfCookieOverlay, #cookieOverlay')).toBeHidden();
+    }
+    expect(google(blocked)).toEqual([]);
+    expect(tawk(blocked)).toEqual([]);
+  });
+
+  test('Accept here counts on the main site too', async ({ page, blocked }) => {
+    await page.goto('/cribfin/');
+    await expect(page.locator('#cfCookieOverlay')).toBeVisible();
+    await press(page, '#cfCookieAccept');
+    await expect.poll(() => google(blocked).length).toBeGreaterThan(0);
+    blocked.length = 0;
+    await page.goto('/');
+    await expect.poll(() => google(blocked).length).toBeGreaterThan(0);
+    await expect(page.locator('#cookieOverlay')).toBeHidden();
   });
 });

@@ -82,7 +82,10 @@ void main() {
     c = sky(r.xy);
     vec2 g = floor(gl_FragCoord.xy / 3.);
     float st = fract(sin(dot(g, vec2(12.9, 78.2))) * 43758.5);
-    c += step(.9988, st) * .4 * smoothstep(.08, .4, r.y) * (.6 + .4 * sin(T + st * 9e3));
+    // copy sits over the sky and a star can land behind any letter, so its brightness
+    // is capped: --text-lead stays near 5:1 on the cap wherever the star falls
+    float tw = step(.9988, st) * .4 * smoothstep(.08, .4, r.y) * (.6 + .4 * sin(T + st * 9e3));
+    c = min(c + tw, max(c, vec3(.26, .32, .4)));
     c += wall(vec2(r.x * D, 1. + r.y * D), 0.);
   } else {
     float z = 1. / -r.y;

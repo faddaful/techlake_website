@@ -425,6 +425,14 @@
                             <textarea id="cf-notes" name="agent_notes" placeholder="Access notes, specific concerns, parking info, etc."></textarea>
                         </div>
                         <div class="cf-turnstile" data-sitekey="0x4AAAAAAD0ibo2vWj5a3j8h" style="margin-bottom:1rem"></div>
+                        <script>
+                        // Cloudflare's normal box is a fixed 300px wide. This has to run here, while the
+                        // page is still parsing, because the widget renders itself once parsing ends
+                        (function() {
+                            var box = document.querySelector('.cf-turnstile');
+                            if (box.clientWidth < 300) box.setAttribute('data-size', 'compact');
+                        })();
+                        </script>
                         <button type="submit" class="cf-btn cf-btn-primary cf-btn-block" id="cfFormBtn">Submit enquiry</button>
                         <p style="font-size:0.8rem;color:#5A6B62;margin-top:0.75rem;text-align:center">No payment taken here. We will send a secure payment link after confirming availability.</p>
                     </form>
@@ -467,6 +475,7 @@
                 <div class="cf-footer-legal">
                     <a href="../terms-and-conditions.html">Terms of Service</a>
                     <a href="../privacy-policy.html">Privacy Policy</a>
+                    <button type="button" id="cfCookieSettings">Cookie settings</button>
                 </div>
             </div>
         </div>
@@ -481,7 +490,7 @@
     <div class="cf-cookie-overlay" id="cfCookieOverlay" role="dialog" aria-label="Cookie consent">
         <div class="cf-cookie-banner">
             <div class="cf-cookie-title">We value your privacy</div>
-            <p>We use cookies to provide live chat support and improve your experience. See our <a href="../privacy-policy.html">Privacy Policy</a> for details.</p>
+            <p>We'd like to load Google Ads, to measure which of our ads work, and Tawk.to, for live chat. Both set cookies. If you reject them, they don't load at all. You can change your mind any time from "Cookie settings" at the bottom of this page. See our <a href="../privacy-policy.html">Privacy Policy</a> for details.</p>
             <div class="cf-cookie-btns">
                 <button class="cf-cookie-btn cf-cookie-accept" id="cfCookieAccept">Accept all</button>
                 <button class="cf-cookie-btn cf-cookie-reject" id="cfCookieReject">Reject optional</button>
@@ -646,22 +655,85 @@
     <script>
     // Cookie consent + Tawk.to
     (function() {
-        var consent = localStorage.getItem('cookie_consent');
-        if (!consent) {
-            setTimeout(function() { document.getElementById('cfCookieOverlay').classList.add('active'); }, 500);
-        } else if (consent === 'accepted') {
-            loadTawkTo();
+        // same keys as the main site's banner. Cookies on google.com and tawk.to
+        // itself are third-party and out of our reach
+        var OPTIONAL_COOKIE = /^(_ga($|_)|_gid$|_gat|_gcl_|__tawkuuid$|TawkConnectionTime$|twk_|tawk)/i;
+        var OPTIONAL_STORAGE = /^(twk_|tawk)/i;
+
+        var overlay = document.getElementById('cfCookieOverlay');
+        var acceptBtn = document.getElementById('cfCookieAccept');
+        var settingsBtn = document.getElementById('cfCookieSettings');
+        var loaded = false;
+        // set only when the banner was opened from "Cookie settings"
+        var returnTo = null;
+        var consent = null;
+        // storage can be blocked (some private modes): treat that as no choice
+        try { consent = localStorage.getItem('cookie_consent'); } catch (e) {}
+
+        if (consent === 'accepted') {
+            loadOptional();
+        } else if (consent !== 'rejected') {
+            setTimeout(function() { overlay.classList.add('active'); }, 500);
         }
-        document.getElementById('cfCookieAccept').addEventListener('click', function() {
-            localStorage.setItem('cookie_consent', 'accepted');
-            document.getElementById('cfCookieOverlay').classList.remove('active');
-            loadTawkTo();
-            loadGoogleAds();
+        acceptBtn.addEventListener('click', function() {
+            storeChoice('accepted');
+            closeBanner();
+            loadOptional();
         });
         document.getElementById('cfCookieReject').addEventListener('click', function() {
-            localStorage.setItem('cookie_consent', 'rejected');
-            document.getElementById('cfCookieOverlay').classList.remove('active');
+            storeChoice('rejected');
+            if (loaded) {
+                // running scripts can't be unloaded, so wipe what they left and start clean
+                clearOptional();
+                location.reload();
+                return;
+            }
+            closeBanner();
         });
+        settingsBtn.addEventListener('click', function() {
+            returnTo = settingsBtn;
+            overlay.classList.add('active');
+            acceptBtn.focus();
+        });
+
+        function storeChoice(value) {
+            try { localStorage.setItem('cookie_consent', value); } catch (e) {}
+        }
+        function closeBanner() {
+            overlay.classList.remove('active');
+            if (returnTo) returnTo.focus();
+            returnTo = null;
+        }
+        function loadOptional() {
+            if (loaded) return;
+            loaded = true;
+            loadGoogleAds();
+            loadTawkTo();
+        }
+        function clearOptional() {
+            document.cookie.split(';').forEach(function(pair) {
+                var name = pair.split('=')[0].trim();
+                if (name && OPTIONAL_COOKIE.test(name)) expireCookie(name);
+            });
+            ['localStorage', 'sessionStorage'].forEach(function(store) {
+                try {
+                    Object.keys(window[store]).forEach(function(key) {
+                        if (OPTIONAL_STORAGE.test(key)) window[store].removeItem(key);
+                    });
+                } catch (e) {}
+            });
+        }
+        // a cookie only goes if it's expired with the domain it was set on, so try every parent
+        function expireCookie(name) {
+            var parts = location.hostname.split('.');
+            var domains = [''];
+            for (var i = 0; i < parts.length - 1; i++) {
+                domains.push('; domain=' + parts.slice(i).join('.'));
+            }
+            domains.forEach(function(domain) {
+                document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + domain;
+            });
+        }
         function loadTawkTo() {
             var s1 = document.createElement('script');
             var s0 = document.getElementsByTagName('script')[0];

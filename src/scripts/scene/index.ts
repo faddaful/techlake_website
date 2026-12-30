@@ -106,8 +106,8 @@ export function startLake(o: LakeOptions): Lake | null {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   let scale = small ? Math.min(dpr, 1.25) : Math.min(dpr, 1.5);
   const minScale = 0.7;
-  // phones only have to hold 30fps
-  const slowFrame = small ? 45 : 30;
+  // a steady 30fps (33ms) is fine at any size: battery savers cap browsers there
+  const slowFrame = 45;
 
   let W = 1;
   let H = 1;
@@ -242,21 +242,33 @@ export function startLake(o: LakeOptions): Lake | null {
   let onScreen = true;
   let dead = false;
   let slow = 0;
+  let long = 0;
   let prev = 0;
+  let prevReal = 0;
 
   function frame(n: number): void {
     if (!running) return;
     raf = requestAnimationFrame(frame);
-    const dt = n - prev;
+    // the first frame's timestamp can be older than the moment we asked for it
+    const dt = Math.max(0, n - prev);
     prev = n;
+    const now = performance.now();
+    const real = now - prevReal;
+    prevReal = now;
 
     // too slow: drop resolution a step at a time, and give up at the floor.
-    // ignore the first seconds (shader warm-up) and long gaps (tab switches)
-    if (dt > slowFrame && dt < 400 && n - t0 > 2500) {
-      if (++slow > 50) {
+    // The first seconds don't count (shader warm-up). One long gap is a laptop
+    // waking or a busy moment, but a run of them is a device that can't keep up:
+    // each counts for ten, and it goes straight to the lowest scale. Long gaps are
+    // timed on the real clock. Hidden tabs never get here, resume() starts afresh.
+    long = real >= 400 ? long + 1 : 0;
+    const cost = long > 1 ? 10 : dt > slowFrame && dt < 400 ? 1 : 0;
+    if (cost && n - t0 > 2500) {
+      slow += cost;
+      if (slow > 50) {
         slow = 0;
         if (scale > minScale) {
-          scale *= 0.8;
+          scale = long > 1 ? minScale : scale * 0.8;
           layout();
         } else {
           fail('slow');
@@ -266,7 +278,7 @@ export function startLake(o: LakeOptions): Lake | null {
     } else slow = Math.max(0, slow - 1);
 
     p = o.progress(dt);
-    const T = (n - t0) / 1000;
+    const T = Math.max(0, n - t0) / 1000;
     const hz = horizon();
     const A = W / H;
     const f = ss(0.52, 0.58, p);
@@ -321,7 +333,8 @@ export function startLake(o: LakeOptions): Lake | null {
   const resume = (): void => {
     if (dead || running || !onScreen || document.hidden) return;
     running = true;
-    prev = performance.now();
+    prev = prevReal = performance.now();
+    long = 0;
     raf = requestAnimationFrame(frame);
   };
   const pause = (): void => {

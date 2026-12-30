@@ -1,5 +1,7 @@
 import { test as base, expect, type Page, type Request } from '@playwright/test';
 
+const WORK_HOSTS = ['mectek.app', 'sterling.ng', 'phdmedia.com', 'hbmngplc.com', 'worldremit.com', 'redbull.com', 'algorithmmedia.com'];
+
 // Anything matching these hosts is aborted unless a test mocks it. Keeps real
 // form posts, ads and chat out of every run.
 const BLOCKED_HOSTS: { label: string; match: (host: string) => boolean }[] = [
@@ -12,6 +14,8 @@ const BLOCKED_HOSTS: { label: string; match: (host: string) => boolean }[] = [
   { label: 'tawk', match: (h) => h === 'tawk.to' || h.endsWith('.tawk.to') },
   // fonts are self-hosted now; anything that still asks Google for them is a bug
   { label: 'google-fonts', match: (h) => h === 'fonts.googleapis.com' || h === 'fonts.gstatic.com' },
+  // the sites the work list links to
+  { label: 'work-link', match: (h) => WORK_HOSTS.some((w) => h === w || h.endsWith('.' + w)) },
 ];
 
 export interface BlockedRequest {
@@ -82,12 +86,20 @@ export async function mockWeb3Forms(
   return { posts, release: () => release() };
 }
 
-// Stand-in for Cloudflare's widget in explicit mode. render(el) puts a hidden
-// token input inside el and returns an id; reset(id) swaps in a fresh token.
-// With withToken=false it renders nothing, like a challenge that hasn't finished.
+// Stand-in for Cloudflare's widget. Draws a box at the widget's real size, puts a
+// hidden token input beside it and returns an id; reset(id) swaps in a fresh token.
+// With render=explicit the page calls render() itself. Without it, as on /cribfin/,
+// every .cf-turnstile renders once parsing ends, sized by its data-size.
+// With withToken=false there's no token, like a challenge that hasn't finished.
 function turnstileStub(withToken: boolean): string {
   return `
 (function () {
+  // from Cloudflare's widget configurations page
+  var SIZES = {
+    normal: 'width:300px;height:65px',
+    compact: 'width:150px;height:140px',
+    flexible: 'width:100%;min-width:300px;height:65px'
+  };
   var widgets = {}, n = 0;
   function put(el) {
     if (!${withToken}) return;
@@ -100,14 +112,21 @@ function turnstileStub(withToken: boolean): string {
     }
     input.value = 'test-token-' + (++n);
   }
-  window.__turnstile = { renders: 0, resets: 0, lastOpts: null };
+  window.__turnstile = { renders: 0, resets: 0, lastOpts: null, sizes: [] };
   window.turnstile = {
     render: function (el, opts) {
       if (typeof el === 'string') el = document.querySelector(el);
+      var size = (opts && opts.size) || 'normal';
+      if (!Object.prototype.hasOwnProperty.call(SIZES, size)) throw new Error('turnstile: bad size ' + size);
+      var box = document.createElement('div');
+      box.className = 'ts-stub';
+      box.style.cssText = SIZES[size] + ';background:#888';
+      el.appendChild(box);
       var id = 'stub-' + Object.keys(widgets).length;
       widgets[id] = el;
       window.__turnstile.renders++;
-      window.__turnstile.lastOpts = opts ? { hasSitekey: !!opts.sitekey } : null;
+      window.__turnstile.sizes.push(size);
+      window.__turnstile.lastOpts = opts ? { hasSitekey: !!opts.sitekey, size: opts.size } : null;
       put(el);
       return id;
     },
@@ -119,6 +138,15 @@ function turnstileStub(withToken: boolean): string {
     remove: function () {},
     getResponse: function () { return ${withToken} ? 'test-token' : undefined; }
   };
+  if (document.currentScript.src.indexOf('render=explicit') < 0) {
+    var all = function () {
+      document.querySelectorAll('.cf-turnstile').forEach(function (el) {
+        window.turnstile.render(el, { sitekey: el.dataset.sitekey, size: el.dataset.size });
+      });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', all);
+    else all();
+  }
 })();
 `;
 }
@@ -145,7 +173,55 @@ export const BROKEN_MOUSE_REASON =
   'This browser build delivers mouse events at the wrong coordinates on this host ' +
   '(headless WebKit on macOS 26). Run these in the Linux Playwright image, as CI does.';
 
-export const test = base.extend<{ blocked: BlockedRequest[] }, { mouseInputWorks: boolean }>({
+// CI has no GPU, so Chromium shades every lake pixel on the CPU: about 8fps at
+// desktop size, with the page too busy to answer a click for a second or more.
+// 'light' clips drawing to a corner of the canvas when the renderer is software.
+// The scene still loads, compiles, draws and loops exactly as it does for a
+// visitor; only the shaded area shrinks. On a real GPU it changes nothing.
+// Use 'full' in any test that looks at the lake's pixels.
+export type LakeRender = 'light' | 'full';
+
+function clipSoftwareLake(): void {
+  const orig = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+    const ctx = (orig as (...a: unknown[]) => unknown).call(this, type, ...rest);
+    if (ctx instanceof WebGLRenderingContext) {
+      const info = ctx.getExtension('WEBGL_debug_renderer_info');
+      const renderer = String(ctx.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER));
+      if (/swiftshader|llvmpipe|softpipe|software/i.test(renderer)) {
+        ctx.enable(ctx.SCISSOR_TEST);
+        ctx.scissor(0, 0, 64, 64);
+      }
+    }
+    return ctx;
+  } as typeof orig;
+}
+
+// Playwright's default headless Chromium is a separate "headless shell" build. With
+// no GPU it mispaints layers over the lake: grey blocks and a missing scrim. Full
+// Chromium paints them right on the same software renderer, so anything that reads
+// pixels uses that. Pass to test.use() at the top of a spec file.
+type ChannelFixture = [
+  (args: { browserName: string }, use: (channel: string | undefined) => Promise<void>) => Promise<void>,
+  { scope: 'worker' },
+];
+export const FULL_CHROMIUM: { channel: ChannelFixture } = {
+  channel: [async ({ browserName }, use) => use(browserName === 'chromium' ? 'chromium' : undefined), { scope: 'worker' }],
+};
+
+export const test = base.extend<
+  { blocked: BlockedRequest[]; lakeRender: LakeRender; lakeClip: null },
+  { mouseInputWorks: boolean }
+>({
+  lakeRender: ['light', { option: true }],
+  lakeClip: [
+    async ({ context, lakeRender }, use) => {
+      if (lakeRender === 'light') await context.addInitScript(clipSoftwareLake);
+      await use(null);
+    },
+    { auto: true },
+  ],
+
   // clicks a plain button on a blank page. Says nothing about the site; it only
   // tells a broken browser build apart from a real failure.
   mouseInputWorks: [
@@ -328,6 +404,113 @@ export async function scrollStoryTo(page: Page, v: number): Promise<void> {
     const range = Math.max(1, story.offsetHeight - stage.offsetHeight);
     scrollTo({ top: top0 + v * range, behavior: 'instant' });
   }, v);
+}
+
+// ---------- frame clock ----------
+// Lets a test hold the lake's frame loop and step it by hand, so what's on the
+// canvas depends on the clock and not on how fast the machine renders.
+
+interface FrameClock {
+  hold: () => void;
+  // runs the waiting frames and returns how many there were
+  step: (ms: number) => number;
+  // resolves once the browser has really painted, even while frames are held
+  painted: () => Promise<void>;
+}
+type ClockWindow = Window & { __clock: FrameClock };
+
+// call before page.goto; frames run normally until holdFrames()
+export async function installFrameClock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    const caf = window.cancelAnimationFrame.bind(window);
+    const queue = new Map<number, FrameRequestCallback>();
+    let id = 1e9;
+    let now = 0;
+    let held = false;
+    window.requestAnimationFrame = (cb) => {
+      if (!held) return raf(cb);
+      queue.set(++id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (n) => {
+      if (!queue.delete(n)) caf(n);
+    };
+    (window as unknown as ClockWindow).__clock = {
+      hold: () => {
+        held = true;
+      },
+      step: (ms) => {
+        // never behind the real clock, or the scene would see time run backwards
+        now = Math.max(performance.now(), now + ms);
+        const due = [...queue.values()];
+        queue.clear();
+        due.forEach((cb) => cb(now));
+        return due.length;
+      },
+      painted: () => new Promise((resolve) => raf(() => raf(() => resolve()))),
+    };
+  });
+}
+
+export async function holdFrames(page: Page): Promise<void> {
+  // a frame already asked for still runs on the real clock; let it land first
+  await page.evaluate(() => {
+    const { hold, painted } = (window as unknown as ClockWindow).__clock;
+    hold();
+    return painted();
+  });
+}
+
+export async function stepFrame(page: Page, ms: number): Promise<void> {
+  await page.evaluate((ms) => (window as unknown as ClockWindow).__clock.step(ms), ms);
+}
+
+export async function painted(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as ClockWindow).__clock.painted());
+}
+
+// For tests that do slow work, like a screenshot, between frames. The scene times
+// long gaps on the real clock, and two in a row look like a device that can't keep
+// up. A second frame straight after ends the run, as it would on a fast machine.
+export async function stepAfterPause(page: Page, ms: number): Promise<void> {
+  await page.evaluate((ms) => {
+    const { step } = (window as unknown as ClockWindow).__clock;
+    step(ms);
+    step(1);
+  }, ms);
+}
+
+// jumps to a point in the story and steps frames until the easing has arrived.
+// Steps of 400ms or more on the frame clock never count as slow frames, and the
+// loop runs them back to back, so the real clock sees no long gaps either.
+export async function settleStoryAt(page: Page, v: number): Promise<void> {
+  await scrollStoryTo(page, v);
+  const settled = await page.evaluate(() => {
+    const { step } = (window as unknown as ClockWindow).__clock;
+    const look = () =>
+      [...document.querySelectorAll('#story .step, #mock, #jump, #jump button')].map((e) => e.getAttribute('style')).join('|');
+    let still = 0;
+    for (let i = 0; i < 60 && still < 3; i++) {
+      const before = look();
+      // nothing drawing means nothing moving, which isn't the same as settled
+      if (!step(500)) return false;
+      still = look() === before ? still + 1 : 0;
+    }
+    return still >= 3;
+  });
+  expect(settled, `story never settled at ${v}`).toBe(true);
+}
+
+// some headless builds (Linux CI) don't scroll for synthetic touch at all, so try a blank page first
+export async function touchScrollWorks(page: Page): Promise<boolean> {
+  const probe = await page.context().newPage();
+  await probe.setContent('<div style="height:5000px"></div>');
+  const cdp = await page.context().newCDPSession(probe);
+  await cdp.send('Input.synthesizeScrollGesture', { x: 100, y: 400, yDistance: -300, gestureSourceType: 'touch', speed: 800 });
+  const moved = await probe.evaluate(() => scrollY);
+  await probe.close();
+  return moved >= 100;
 }
 
 // gets the sample app usable in whichever mode the story ended up in: in the

@@ -23,37 +23,13 @@
   --line: #9DB6C333;         /* hairlines: footer rule. Decorative */
   --line-soft: #9DB6C34D;    /* jump bar track. Decorative */
   --line-strong: #9DB6C3AB;  /* swatch ring, ghost button edge. 3:1 on every stage colour */
-  --bar: #020B18E8;          /* fixed header once scrolled */
+  --bar: #020B18;            /* fixed header once scrolled. Opaque, so nothing shows through */
   --lake-glow: #0A3557;      /* lightest band of the stage gradient */
   --lake-under: #03152A;     /* just under the waterline */
   --stage-bg: linear-gradient(var(--abyss) 20%, var(--lake-glow) 56%, var(--lake-under) 57%, var(--abyss));
   --end-bg: linear-gradient(var(--deep), var(--abyss));
   --logo-from: #2F9BE0;
   --logo-to: #14E0D2;
-
-  /* ---- product brands, scoped by name. Only used inside their own sections ---- */
-  --cribfin-evergreen: #0B3B2E;
-  --cribfin-ivory: #F3EDDF;
-  --cribfin-text: #DCDCCB;
-  --cribfin-amber: #E8A63D;
-  --cribfin-amber-hover: #F3BD62;
-  --cribfin-ink: #082C22;
-  --cribfin-hill: #0F4A38;
-  --cribfin-wall: #E0D7C1;
-  --cribfin-rule: #F3EDDF33;
-
-  --mectek-paper: #F6F8F7;
-  --mectek-ink: #10202B;
-  --mectek-text: #3B4B56;
-  --mectek-teal: #0B6B63;
-  --mectek-teal-hover: #08534D;
-  --mectek-teal-dark: #095850;
-  --mectek-amber: #F2A516;
-  --mectek-amber-dark: #CF8A0B;
-  --mectek-steel: #CBD8D5;
-  --mectek-steel-dark: #9DB3AE;
-  --mectek-rule: #10202B2B;
-  --mectek-white: #FFFFFF;    /* button text, quote card, check mark. 6.37:1 on --mectek-teal */
 
   /* ---- sample app "Fieldnote" ---- */
   --app-blue: #0078C0;       /* default --app */
@@ -88,6 +64,7 @@
   --fs-h2: clamp(29px, 3.5vw, 54px);
   --fs-h-short: 25px;        /* h1 and h2 on short phones and phone landscape */
   --fs-menu: 30px;           /* mobile menu links */
+  --fs-name: clamp(23px, 1.9vw, 32px);   /* names in the work list */
   --fs-about: clamp(20px, 2vw, 28px);
   --fs-lead: clamp(17px, 1.3vw, 20px);
   --fs-cluster: clamp(15px, 1.3vw, 19px);
@@ -106,12 +83,11 @@
   --track-display: -0.025em;
   --track-logo: -0.01em;
   --measure: 60ch;
-  --measure-lead: 46ch;
 
   /* ---- space ---- */
   --gut: max(5vw, 18px);
   --header-h: 72px;          /* 12 + 48 + 12, also the scroll-padding-top */
-  --section-y: clamp(64px, 9vw, 140px);
+  --work-y: clamp(56px, 6vw, 96px);   /* the work list band */
   --end-y: clamp(72px, 9vw, 140px);
   --talk-gap: clamp(36px, 7vw, 110px);
   --talk-top: clamp(84px, 11vw, 170px);
@@ -156,7 +132,6 @@
   /*
     Breakpoints. Custom properties can't go in @media, so these are the reference values:
     phone      max-width: 760px        (desktop from 761px)
-    products   max-width: 860px        (Cribfin and Mectek stack)
     short      max-width: 760px and max-height: 700px
     landscape  max-height: 520px and min-width: 480px   (480, not 600, so 568x320 phones get it)
     tablet     min-width: 761px and orientation: portrait

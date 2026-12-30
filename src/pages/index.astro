@@ -2,8 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Nav from '../components/Nav.astro';
 import Story from '../components/Story.astro';
-import Cribfin from '../components/Cribfin.astro';
-import Mectek from '../components/Mectek.astro';
+import WorkList from '../components/WorkList.astro';
 import About from '../components/About.astro';
 import Contact from '../components/Contact.astro';
 import Footer from '../components/Footer.astro';
@@ -43,10 +42,7 @@ import CookieConsent from '../components/CookieConsent.astro';
     <Nav home />
     <main id="main">
         <Story />
-        <div id="products">
-            <Cribfin />
-            <Mectek />
-        </div>
+        <WorkList />
         <div class="end">
             <About />
             <Contact />

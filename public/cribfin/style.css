@@ -612,9 +612,11 @@ h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
     gap: 1rem;
 }
 .cf-footer-bottom p { color: var(--cf-muted-dark); font-size: 0.78rem; margin: 0; }
-.cf-footer-legal { display: flex; gap: 1.5rem; }
-.cf-footer-legal a { color: var(--cf-muted-dark); font-size: 0.78rem; transition: var(--transition); }
-.cf-footer-legal a:hover { color: var(--cf-ivory); }
+.cf-footer-legal { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.5rem; }
+.cf-footer-legal a, .cf-footer-legal button { color: var(--cf-muted-dark); font-size: 0.78rem; transition: var(--transition); }
+.cf-footer-legal a:hover, .cf-footer-legal button:hover { color: var(--cf-ivory); }
+/* auto margins only bite when it wraps on small phones: centred, it clears the WhatsApp and chat bubbles */
+.cf-footer-legal button { min-height: 24px; margin: 0 auto; background: none; border: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 
 /* --- Cookie Banner (Cribfin) --- */
 .cf-cookie-overlay {
@@ -694,4 +696,10 @@ h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
     .cf-footer-bottom { flex-direction: column; align-items: flex-start; }
     .cf-footer-links { gap: 1rem; }
     .cf-whatsapp-float { bottom: 1.25rem; left: 1.25rem; }
+}
+
+/* the longest button labels are wider than a 320px screen, and nowrap made them
+   push the hero text off the edge */
+@media (max-width: 359px) {
+    .cf-btn { white-space: normal; text-align: center; }
 }
