@@ -355,7 +355,7 @@ export async function layoutReport(page: Page): Promise<LayoutReport> {
 export type StoryMode = 'still' | 'wait' | 'live';
 
 // progress at which each services stage is fully in view; matches data-go in Story.astro
-export const STAGES = { hero: 0, discovery: 0.25, design: 0.46, prototype: 0.65, system: 0.92 } as const;
+export const STAGES = { hero: 0, systems: 0.25, research: 0.46, personal: 0.65, industrial: 0.92 } as const;
 
 export async function storyMode(page: Page): Promise<StoryMode> {
   return page.evaluate(() => {
@@ -514,12 +514,12 @@ export async function touchScrollWorks(page: Page): Promise<boolean> {
 }
 
 // gets the sample app usable in whichever mode the story ended up in: in the
-// scroll story it only becomes usable at the Prototype stage, when it drops inert
-export async function reachSampleApp(page: Page, stage: 'prototype' | 'system' = 'prototype'): Promise<StoryMode> {
+// scroll story it only becomes usable at the Personal stage, when it drops inert
+export async function reachSampleApp(page: Page, stage: 'personal' | 'industrial' = 'personal'): Promise<StoryMode> {
   const mode = await settleStory(page);
   const mock = page.locator('#mock');
   if (mode === 'still') {
-    await (stage === 'system' ? page.locator('#sw') : mock).scrollIntoViewIfNeeded();
+    await (stage === 'industrial' ? page.locator('#sw') : mock).scrollIntoViewIfNeeded();
   } else {
     await scrollStoryTo(page, STAGES[stage]);
   }

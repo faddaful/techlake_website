@@ -61,15 +61,15 @@ test.describe('Without JavaScript', () => {
   test('home: hero, every section and the sample app in its first state', async ({ page }, info) => {
     await page.goto('/');
     await expect(page.locator('section#story.story.still')).toBeVisible();
-    await expect(page.locator('h1')).toHaveText('From SaaS idea to designed, buildable product.');
+    await expect(page.locator('h1')).toHaveText('The Future of Robotics is Here');
     await expect(page.getByRole('link', { name: 'Book a discovery call' })).toBeVisible();
-    for (const id of ['#services', '#products', '#cribfin', '#mectek', '#about', '#contact']) {
+    for (const id of ['#services', '#products', '#cribfin', '#mectek', '#clients', '#about', '#contact']) {
       await expect(page.locator(id), id).toBeVisible();
     }
     await expect(page.locator('#mock')).toBeVisible();
     await expect(page.locator('#cnt')).toHaveText('2 of 5');
     await expect(page.locator('#list .v')).toHaveCount(5);
-    await expect(page.locator('#add')).toHaveText('Add visit');
+    await expect(page.locator('#add')).toHaveText('Add job');
     await expect(page.getByText('Sample app, made up for this page.')).toBeVisible();
     // the swatches need JS to do anything, so they go
     await expect(page.locator('#sw')).toBeHidden();

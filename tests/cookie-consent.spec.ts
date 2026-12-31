@@ -236,7 +236,7 @@ test.describe('Cookie banner layout', () => {
   }
 });
 
-// px between where a section should sit (just under the header, or the Discovery
+// px between where a section should sit (just under the header, or the Systems
 // stage for Services in the scroll story) and where it does
 function sectionOffset(page: Page, id: string): Promise<number> {
   return page.evaluate((id) => {

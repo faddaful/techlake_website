@@ -1,18 +1,22 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, BROKEN_MOUSE_REASON, layoutReport, presetConsent, projectSize, settleStory, touchScrollWorks } from './fixtures';
 
-// "Our work": the clients, then our two products, in one strip that scrolls sideways.
+// "Our work": our two products, side by side or stacked. Then "Clients": names in one
+// strip that scrolls sideways.
 // Links are read, never followed. The client sites are blocked in the fixture too.
 
-const ENTRIES = [
+const CLIENTS = [
   { name: 'Sterling Bank', href: 'https://sterling.ng/' },
   { name: 'PHD Media', href: 'https://www.phdmedia.com/nigeria/' },
   { name: 'Lafarge Africa, now HBM Nigeria', href: 'https://www.hbmngplc.com/' },
   { name: 'WorldRemit', href: 'https://www.worldremit.com/' },
   { name: 'Red Bull', href: 'https://www.redbull.com/ng-en/' },
   { name: 'Algorithm Media', href: 'https://algorithmmedia.com/' },
-  { name: 'Cribfin', href: '/cribfin/', line: 'Remote management for property in Nigeria.' },
-  { name: 'Mectek', href: 'https://mectek.app', line: 'Workshop management software for Nigerian mechanics.' },
+];
+
+const PRODUCTS = [
+  { id: 'cribfin', name: 'Cribfin', href: '/cribfin/', line: 'Remote management for property in Nigeria.' },
+  { id: 'mectek', name: 'Mectek', href: 'https://mectek.app', line: 'Workshop management software for Nigerian mechanics.' },
 ];
 
 const SIZES = [
@@ -52,39 +56,115 @@ async function atRest(page: Page): Promise<number> {
   return last;
 }
 
-test.describe('Our work list', () => {
+// what each entry in a list shows and links to
+const entries = (section: Locator) =>
+  section.locator('li').evaluateAll((lis) =>
+    lis.map((li) => ({
+      // a name can hold a line break; screen readers get it as a space
+      name: li.querySelector('a, span')?.textContent?.replace(/\s+/g, ' ').trim(),
+      href: li.querySelector('a')?.getAttribute('href'),
+      links: li.querySelectorAll('a').length,
+      target: li.querySelector('a')?.getAttribute('target') ?? null,
+      // whatever is left once the name is taken out
+      rest: (li.textContent ?? '').replace(li.querySelector('a, span')?.textContent ?? '', '').trim(),
+      images: [...li.querySelectorAll('img')].map((i) => i.getAttribute('alt')),
+    })),
+  );
+
+test('the sections come in order: services, our work, clients, about, contact', async ({ page }) => {
+  await presetConsent(page, 'rejected');
+  await page.goto('/');
+  const found = await page.locator('main section[id]').evaluateAll((els) => els.map((e) => ({ id: e.id, top: e.getBoundingClientRect().top + scrollY })));
+  expect(found.map((f) => f.id)).toEqual(['story', 'products', 'clients', 'about', 'contact']);
+  // and on screen too: clients sits right below our work
+  const y = Object.fromEntries(found.map((f) => [f.id, f.top]));
+  expect(y.products).toBeGreaterThan(y.story);
+  expect(y.clients).toBeGreaterThan(y.products);
+  expect(Math.min(y.about, y.contact)).toBeGreaterThan(y.clients);
+});
+
+test.describe('Our work', () => {
   test.beforeEach(async ({ page }) => {
     await presetConsent(page, 'rejected');
   });
 
-  test('has the eight entries, in order, each linked to the right place', async ({ page, blocked }) => {
+  test('has our two products, in order, each linked to the right place', async ({ page, blocked }) => {
     await page.goto('/');
     const section = page.locator('section#products');
     await expect(section.getByRole('heading', { level: 2 })).toHaveText('Our work');
-    await expect(section.locator('.work-head p')).toHaveText("Clients we've worked with, then our own products, Cribfin and Mectek.");
+    await expect(section.locator('.work-head p')).toHaveText('Two products of our own, one for property and one for workshops.');
     await expect(section.getByRole('list')).toHaveCount(1);
-
-    const found = await section.locator('li').evaluateAll((lis) =>
-      lis.map((li) => ({
-        name: li.querySelector('a, span')?.textContent?.trim(),
-        href: li.querySelector('a')?.getAttribute('href'),
-        links: li.querySelectorAll('a').length,
-        target: li.querySelector('a')?.getAttribute('target') ?? null,
-        // whatever is left once the name is taken out
-        rest: (li.textContent ?? '').replace(li.querySelector('a, span')?.textContent ?? '', '').trim(),
-        images: [...li.querySelectorAll('img')].map((i) => i.getAttribute('alt')),
-      })),
+    expect(await entries(section)).toEqual(
+      PRODUCTS.map(({ name, href, line }) => ({ name, href, links: 1, target: null, rest: line, images: [''] })),
     );
-    expect(found).toEqual(
-      ENTRIES.map(({ name, href, line }) => ({ name, href, links: 1, target: null, rest: line ?? '', images: line ? [''] : [] })),
-    );
-    await expect(section.locator('li').nth(6)).toHaveId('cribfin');
-    await expect(section.locator('li').nth(7)).toHaveId('mectek');
+    for (const [i, { id }] of PRODUCTS.entries()) await expect(section.locator('li').nth(i)).toHaveId(id);
 
-    await toStrip(page);
+    await section.scrollIntoViewIfNeeded();
     await expect
       .poll(() => section.locator('img').evaluateAll((els) => els.every((i) => (i as HTMLImageElement).naturalWidth > 0)), { message: 'both marks load' })
       .toBe(true);
+    // showing the list must not touch anyone's site
+    expect(blocked.filter((b) => b.label === 'work-link')).toEqual([]);
+  });
+
+  for (const size of SIZES) {
+    test(`at ${size.width}x${size.height} both products show in full, with nothing to scroll`, async ({ page }, info) => {
+      test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+      await page.setViewportSize(size);
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready);
+      const section = page.locator('section#products');
+      await expect(section.locator('button')).toHaveCount(0);
+      await expect(section.locator('[tabindex], [role="region"]')).toHaveCount(0);
+
+      for (const { id, name } of PRODUCTS) {
+        const li = section.locator(`#${id}`);
+        await li.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        for (const part of ['a', 'img', 'p']) await expect(li.locator(part), `${name} ${part}`).toBeInViewport({ ratio: 1 });
+      }
+
+      const problems = await section.evaluate((s) => {
+        const out: string[] = [];
+        const vw = document.documentElement.clientWidth;
+        for (const el of [s, ...s.querySelectorAll<HTMLElement>('*:not(svg *)')]) {
+          const o = getComputedStyle(el);
+          if (/auto|scroll/.test(o.overflowX + o.overflowY)) out.push(`${el.tagName}.${el.className} is a scroller`);
+          if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth) out.push(`${el.tagName}.${el.className} spills by ${el.scrollWidth - el.clientWidth}`);
+        }
+        const items = [...s.querySelectorAll('li')].map((li) => li.getBoundingClientRect());
+        const [a, b] = items;
+        if (items.some((r) => r.left < 0 || r.right > vw)) out.push('an entry runs off the screen');
+        if (a.right > b.left + 0.5 && a.bottom > b.top + 0.5) out.push('the entries overlap');
+        for (const l of s.querySelectorAll('li a')) {
+          const h = l.getBoundingClientRect().height;
+          if (h < 44) out.push(`${l.textContent?.trim()} is ${h}px tall`);
+        }
+        return out;
+      });
+      expect(problems).toEqual([]);
+      const report = await layoutReport(page);
+      expect(report.scrollWidthOver, 'document wider than the viewport').toBeLessThanOrEqual(0);
+      expect(report.scrolledX, 'page scrolls sideways').toBe(0);
+      expect(report.cutOff).toEqual([]);
+    });
+  }
+});
+
+test.describe('Clients list', () => {
+  test.beforeEach(async ({ page }) => {
+    await presetConsent(page, 'rejected');
+  });
+
+  test('has the six clients, in order, each linked to the right place', async ({ page, blocked }) => {
+    await page.goto('/');
+    const section = page.locator('section#clients');
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText('Clients');
+    await expect(section.locator('.work-head p')).toHaveText("Companies we've worked with.");
+    await expect(section.getByRole('list')).toHaveCount(1);
+    expect(await entries(section)).toEqual(CLIENTS.map(({ name, href }) => ({ name, href, links: 1, target: null, rest: '', images: [] })));
+    for (const [i, { name }] of CLIENTS.entries()) await expect(section.getByRole('link').nth(i)).toHaveAccessibleName(name);
+
+    await toStrip(page);
     // showing the list must not touch anyone's site
     expect(blocked.filter((b) => b.label === 'work-link')).toEqual([]);
   });
@@ -96,7 +176,7 @@ test.describe('Our work list', () => {
       await page.goto('/');
       await page.evaluate(() => document.fonts.ready);
       await toStrip(page);
-      expect(await room(page), 'eight entries are wider than the strip').toBeGreaterThan(1);
+      expect(await room(page), 'six entries are wider than the strip').toBeGreaterThan(1);
 
       // at both ends, so an entry that spills out at the far end counts too
       for (const end of [0, 1]) {
@@ -110,7 +190,7 @@ test.describe('Our work list', () => {
       const problems = await box(page).evaluate((b) => {
         const out: string[] = [];
         const vw = document.documentElement.clientWidth;
-        const h = (document.querySelector('#products h2') as HTMLElement).getBoundingClientRect();
+        const h = (document.querySelector('#clients h2') as HTMLElement).getBoundingClientRect();
         for (const btn of document.querySelectorAll('#work-move button')) {
           const r = btn.getBoundingClientRect();
           const name = btn.getAttribute('aria-label');
@@ -140,6 +220,30 @@ test.describe('Our work list', () => {
     });
   }
 
+  test('the Lafarge name sits on two lines, broken after "Africa,", at every width', async ({ page }, info) => {
+    test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+    await page.goto('/');
+    await page.evaluate(() => document.fonts.ready);
+    const link = box(page).getByRole('link', { name: 'Lafarge Africa, now HBM Nigeria', exact: true });
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      const lines = await link.evaluate((a) => {
+        // group the words by the line they're drawn on
+        const text = a.firstChild as Text;
+        const rows = new Map<number, string[]>();
+        for (const m of text.data.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(text, m.index);
+          range.setEnd(text, m.index + m[0].length);
+          const top = Math.round(range.getBoundingClientRect().top);
+          rows.set(top, [...(rows.get(top) ?? []), m[0]]);
+        }
+        return [...rows].sort(([a], [b]) => a - b).map(([, words]) => words.join(' '));
+      });
+      expect(lines, `at ${size.width}x${size.height}`).toEqual(['Lafarge Africa,', 'now HBM Nigeria']);
+    }
+  });
+
   test('keyboard: the strip is a named stop, arrows scroll it, and every link comes clear of the fades', async ({ page, browserName }) => {
     await page.goto('/');
     // the first screen can still change height while the scene settles
@@ -147,16 +251,20 @@ test.describe('Our work list', () => {
     await toStrip(page);
     const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
     await expect(box(page)).toHaveAttribute('role', 'region');
-    await expect(box(page)).toHaveAttribute('aria-label', 'Our work, scrolls sideways');
+    await expect(box(page)).toHaveAttribute('aria-label', 'Clients, scrolls sideways');
 
     await box(page).focus();
     await expect(box(page)).toBeFocused();
-    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    // at a person's pace: WebKit drops arrow presses that land a few ms apart
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(150);
+    }
     await expect.poll(() => left(page), { message: 'arrow keys move the strip' }).toBeGreaterThan(40);
     await box(page).evaluate((b) => b.scrollTo({ left: 0, behavior: 'instant' }));
     await atRest(page);
 
-    for (const { name } of ENTRIES) {
+    for (const { name } of CLIENTS) {
       await page.keyboard.press(tab);
       const link = box(page).getByRole('link', { name, exact: true });
       await expect(link, `Tab reaches ${name}`).toBeFocused();
@@ -206,7 +314,7 @@ test.describe('Our work list', () => {
     expect(Math.abs((await left(page)) - max), 'reaches the end').toBeLessThanOrEqual(2);
     await expect(on).toHaveAttribute('aria-disabled', 'true');
     await expect(on, 'focus stays on a dimmed button').toBeFocused();
-    await expect(box(page).getByRole('link', { name: 'Mectek', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(box(page).getByRole('link', { name: 'Algorithm Media', exact: true })).toBeInViewport({ ratio: 1 });
 
     await back.focus();
     for (let i = 0; i < 14 && (await back.getAttribute('aria-disabled')) === 'false'; i++) {
@@ -234,11 +342,12 @@ test.describe('Our work list', () => {
     expect(Math.abs(later - now)).toBeLessThan(await box(page).evaluate((b) => b.clientWidth * 0.4));
   });
 
-  test('a list that fits has no buttons, no region and no empty Tab stop', async ({ page }, info) => {
-    test.skip(projectSize(info) !== 'desktop', 'two entries only fit from 640px up');
+  test('a list that fits has no buttons, no region and no empty Tab stop', async ({ page }) => {
     await page.goto('/');
     await expect(box(page)).toHaveAttribute('tabindex', '0');
-    await page.locator('.work-list li:not(.own)').evaluateAll((els) => els.forEach((e) => e.remove()));
+    // one name fits at any size
+    await page.locator('.work-list li').evaluateAll((els) => els.slice(1).forEach((e) => e.remove()));
+    expect(await room(page)).toBeLessThanOrEqual(1);
     await expect(page.locator('#work-move')).toBeHidden();
     for (const a of ['tabindex', 'role', 'aria-label']) await expect(box(page)).not.toHaveAttribute(a, /.*/);
     await expect(page.locator('#work-strip')).not.toHaveClass(/more-/);
@@ -328,16 +437,18 @@ test.describe('Links to #products', () => {
   }
 });
 
-test.describe('Our work list without JavaScript', () => {
+test.describe('Work and clients without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('still scrolls sideways, every link is there, and no dead controls show', async ({ page }) => {
+  test('the strip still scrolls sideways, every link is there, and no dead controls show', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#work-move')).toBeHidden();
     await expect(page.locator('#work-strip')).not.toHaveClass(/more-/);
     await expect(box(page)).not.toHaveAttribute('role', /.*/);
     const links = box(page).locator('a');
-    expect(await links.evaluateAll((els) => els.map((a) => a.getAttribute('href')))).toEqual(ENTRIES.map((e) => e.href));
+    expect(await links.evaluateAll((els) => els.map((a) => a.getAttribute('href')))).toEqual(CLIENTS.map((e) => e.href));
+    const own = page.locator('#products .own-list a');
+    expect(await own.evaluateAll((els) => els.map((a) => a.getAttribute('href')))).toEqual(PRODUCTS.map((e) => e.href));
     expect(await room(page)).toBeGreaterThan(1);
     expect(await box(page).evaluate((b) => getComputedStyle(b).overflowX)).toBe('auto');
     await links.last().scrollIntoViewIfNeeded();

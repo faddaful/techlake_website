@@ -161,7 +161,7 @@ img, svg { display: block; }
   overflow: hidden;
   background: var(--stage-bg);
 }
-/* where links to #services land: the Discovery stop, a quarter of the way through
+/* where links to #services land: the first service, a quarter of the way through
    (STOPS in motion.ts). It sits a header's height lower, to match the page's
    scroll padding: at the very top of the window Chromium counts it as hidden, and
    giving it focus scrolls it to the middle. */
@@ -236,7 +236,7 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
 }
 .jump button::after { background: var(--signal); transform: scaleX(var(--k)); transform-origin: 0; }
 
-/* ---------- sample app "Fieldnote" ---------- */
+/* ---------- sample app "Robot rota" ---------- */
 .mock {
   --w: 0;
   --f: 0;
@@ -308,6 +308,7 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
 .ph .in { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
 .ph b { margin-right: auto; font-size: 18px; }
 .ph button {
+  flex: none;
   min-height: 38px;
   padding: 0 14px;
   border: 0;
@@ -454,6 +455,8 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
 @media (min-width: 761px) and (orientation: portrait) {
   .mock { top: 22%; height: 40%; }
   .grid { grid-template-columns: 104px minmax(0, 1.5fr) minmax(0, 1fr); }
+  /* the count sits under the ring here, so leave it room */
+  :is(.live, .wait) .ring { height: min(100%, 72px); }
 }
 @media (max-height: 520px) and (min-width: 480px) {
   .story { --stage-h: 100svh; }
@@ -463,7 +466,6 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   :is(.live, .wait) h1, :is(.live, .wait) h2 { font-size: var(--fs-h-short); }
   :is(.live, .wait) .mock { left: auto; right: var(--gut); top: 78px; width: 51vw; height: 60%; }
   :is(.live, .wait) .jump { bottom: 2px; }
-  :is(.live, .wait) .step .note { display: none; }
   :is(.live, .wait) .row { margin-top: 12px; }
   /* the hero is the tallest step: centre it in the space under the header.
      It keeps its wider column; the rule above would otherwise win on order. */
@@ -540,7 +542,8 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
 /* phone landscape: the whole hero, buttons included, fits on the first screen */
 @media (max-height: 520px) and (min-width: 480px) {
   .story.still .stage { padding-top: calc(var(--header-h) + 24px); }
-  .still .stage::before { height: 100svh; }
+  /* screens squarer than the frame crop its sides; centring it keeps the circuit off the copy */
+  .still .stage::before { height: 100svh; background-position: 0 0, center top, 0 0; }
   .story.still h1 { font-size: var(--fs-h-short); }
   .story.still .step:first-of-type { min-height: calc(100svh - var(--header-h) - 24px); }
   .story.still .step:first-of-type p { margin-top: 8px; font-size: var(--fs-small); }
@@ -554,11 +557,12 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   :is(.live, .wait) .step:not(:first-of-type) { top: calc(50% + var(--header-h) / 2); width: 40vw; }
   :is(.live, .wait) .step p { font-size: var(--fs-note); line-height: 1.45; }
   :is(.live, .wait) .mock { width: 48vw; }
-  /* a wider column keeps the lead to three lines, so a scrim keeps it off the circuit */
-  .story.still .step:first-of-type { max-width: 62vw; }
+  /* wide enough for a two-line headline at 480px */
+  .story.still .step:first-of-type { max-width: max(54vw, 266px); }
+  /* the wide frame even in portrait: this short, the tall one shows only sky */
   .still .stage::before {
-    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(90deg, var(--still-dim) 55%, transparent 75%), url("/images/lake-1600.webp") right top / cover no-repeat, var(--stage-bg);
-    background: linear-gradient(transparent 65%, var(--abyss)), linear-gradient(90deg, var(--still-dim) 55%, transparent 75%), image-set(url("/images/lake-1600.avif") type("image/avif"), url("/images/lake-1600.webp") type("image/webp")) right top / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), url("/images/lake-1600.webp") center top / cover no-repeat, var(--stage-bg);
+    background: linear-gradient(transparent 65%, var(--abyss)), image-set(url("/images/lake-1600.avif") type("image/avif"), url("/images/lake-1600.webp") type("image/webp")) center top / cover no-repeat, var(--stage-bg);
   }
 }
 /* portrait tablets get their own frame: the desktop one crops the circuit or puts it behind the copy */
@@ -600,7 +604,7 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   }
 }
 
-/* ---------- our work: products and clients in one sideways strip ---------- */
+/* ---------- our work, then clients: two sections on one band ---------- */
 .work {
   --edge-l: max(var(--gut), env(safe-area-inset-left));
   --edge-r: max(var(--gut), env(safe-area-inset-right));
@@ -608,6 +612,14 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   gap: 26px;
   padding-block: var(--work-y);
   background: var(--navy);
+}
+/* the rule carries the space between the two, so the bands don't stack their padding */
+#clients { padding-top: 0; }
+#clients::before {
+  content: "";
+  grid-column: 1 / -1;
+  margin: 0 var(--edge-r) calc(var(--work-y) - 26px) var(--edge-l);
+  border-top: 1px solid var(--line);
 }
 .work-head {
   display: flex;
@@ -641,19 +653,16 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
 .work-list { display: flex; margin: 0; padding: 8px 0 14px var(--edge-l); list-style: none; }
 /* end padding is lost once items overflow a flex row, so the gap is an item */
 .work-list::after { content: ""; flex: 0 0 var(--edge-r); }
-.work-list li { flex: 0 0 auto; max-width: min(72vw, 420px); }
-.work-list .own { flex: 1 0 min(72vw, 260px); max-width: none; }
+.work-list li { flex: 0 0 auto; max-width: min(82vw, 420px); }
 .work-list li + li {
   margin-left: clamp(20px, 2.4vw, 40px);
   padding-left: clamp(20px, 2.4vw, 40px);
   border-left: 1px solid var(--line);
 }
-.work-list :is(a, span) {
+.work-list :is(a, span), .own-list a {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
   min-height: 48px;
-  scroll-snap-align: start;
   font-family: var(--font-display);
   font-stretch: var(--wdth-display);
   font-weight: var(--wght-display);
@@ -661,15 +670,29 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   line-height: 1.15;
   letter-spacing: -0.015em;
 }
-.work-list a {
+.work-list :is(a, span) { scroll-snap-align: start; white-space: pre-line; }
+:is(.work-list, .own-list) a {
   border-radius: var(--radius);
   text-decoration-color: var(--line-strong);
   text-decoration-thickness: 1px;
   text-underline-offset: 6px;
 }
-.work-list a:hover { text-decoration-color: var(--foam); }
-.work-list img { flex: none; width: 48px; height: 48px; border-radius: var(--radius-frame); }
-.work-list p { max-width: 30ch; margin-top: 12px; color: var(--text-lead); }
+:is(.work-list, .own-list) a:hover { text-decoration-color: var(--foam); }
+
+.own-list {
+  display: grid;
+  gap: 28px;
+  margin: 0;
+  padding: 8px var(--edge-r) 0 var(--edge-l);
+  list-style: none;
+}
+.own-list a { gap: 14px; }
+.own-list img { flex: none; width: 48px; height: 48px; border-radius: var(--radius-frame); }
+.own-list p { max-width: 30ch; margin-top: 12px; color: var(--text-lead); }
+@media (min-width: 600px) {
+  .own-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+  .own-list li + li { padding-left: clamp(20px, 2.4vw, 40px); border-left: 1px solid var(--line); }
+}
 
 .work-move { display: flex; gap: 10px; }
 .work-move[hidden] { display: none; }
@@ -700,7 +723,8 @@ body:has(#cookieOverlay.active) .jump { visibility: hidden; }
   .work { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 0; align-items: start; }
   .work-head { display: grid; justify-content: start; gap: 28px; padding-right: 0; }
   /* 32px of the gap sits inside the scroller, so rings and the left fade have room */
-  .work-strip { --edge-l: 32px; }
+  .work-strip, .own-list { --edge-l: 32px; }
+  #clients::before { margin-bottom: var(--work-y); }
 }
 
 /* ---------- about, contact ---------- */

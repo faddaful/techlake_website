@@ -1,6 +1,6 @@
-// "Fieldnote" is already rendered in the HTML; this only makes it work.
+// "Robot rota" is already rendered in the HTML; this only makes it work.
 // State lives in the DOM (aria-pressed), so there's nothing to keep in sync.
-import { EXTRA, BAR_STEP, ringOffset, countText, type Visit } from './fieldnote-data';
+import { EXTRA, BAR_STEP, ringOffset, countText, type Job } from './sample-app-data';
 
 function initSampleApp(): void {
   const mock = document.getElementById('mock');
@@ -22,17 +22,17 @@ function initSampleApp(): void {
     if (today) today.style.height = `${all.length * BAR_STEP}%`;
   };
 
-  const row = (v: Visit, i: number): HTMLButtonElement => {
+  const row = (job: Job, i: number): HTMLButtonElement => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'v';
     b.dataset.w = '';
     b.dataset.i = String(i);
-    b.setAttribute('aria-pressed', String(v.done));
+    b.setAttribute('aria-pressed', String(job.done));
     const title = document.createElement('b');
-    title.textContent = v.title;
+    title.textContent = job.title;
     const detail = document.createElement('small');
-    detail.textContent = v.detail;
+    detail.textContent = job.detail;
     const text = document.createElement('span');
     text.append(title, detail);
     b.append(document.createElement('i'), text);

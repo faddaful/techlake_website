@@ -1,14 +1,4 @@
 ---
-// names and links only, in the owner's order. Leave href out if there's no site
-const clients: { name: string; href?: string }[] = [
-  { name: 'Sterling Bank', href: 'https://sterling.ng/' },
-  { name: 'PHD Media', href: 'https://www.phdmedia.com/nigeria/' },
-  // renamed in June 2026
-  { name: 'Lafarge Africa, now HBM Nigeria', href: 'https://www.hbmngplc.com/' },
-  { name: 'WorldRemit', href: 'https://www.worldremit.com/' },
-  { name: 'Red Bull', href: 'https://www.redbull.com/ng-en/' },
-  { name: 'Algorithm Media', href: 'https://algorithmmedia.com/' },
-];
 const own = [
   { id: 'cribfin', name: 'Cribfin', href: '/cribfin/', mark: '/images/cribfin-avatar-C-light.svg', line: 'Remote management for property in Nigeria.' },
   { id: 'mectek', name: 'Mectek', href: 'https://mectek.app', mark: '/images/mectek-mark.svg', line: 'Workshop management software for Nigerian mechanics.' },
@@ -18,80 +8,13 @@ const own = [
     <div class="work-head">
         <div>
             <h2>Our work</h2>
-            <p>Clients we've worked with, then our own products, Cribfin and Mectek.</p>
-        </div>
-        <div class="work-move" id="work-move" hidden>
-            <button type="button" aria-label="Scroll back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg></button>
-            <button type="button" aria-label="Scroll on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg></button>
+            <p>Two products of our own, one for property and one for workshops.</p>
         </div>
     </div>
-    <div class="work-strip" id="work-strip">
-        <div class="work-scroll">
-            {/* Safari drops list semantics when list-style is none, so the role is spelt out */}
-            <ul class="work-list" role="list">
-                {clients.map((c) => (
-                    <li>{c.href ? <a href={c.href}>{c.name}</a> : <span>{c.name}</span>}</li>
-                ))}
-                {own.map((p) => (
-                    <li class="own" id={p.id}><a href={p.href}><img src={p.mark} width="48" height="48" alt="">{p.name}</a><p>{p.line}</p></li>
-                ))}
-            </ul>
-        </div>
-    </div>
+    {/* Safari drops list semantics when list-style is none, so the role is spelt out */}
+    <ul class="own-list" role="list">
+        {own.map((p) => (
+            <li id={p.id}><a href={p.href}><img src={p.mark} width="48" height="48" alt="">{p.name}</a><p>{p.line}</p></li>
+        ))}
+    </ul>
 </section>
-
-<script>
-    const strip = document.getElementById('work-strip');
-    const box = strip?.querySelector<HTMLElement>('.work-scroll');
-    const move = document.getElementById('work-move');
-    const [back, on] = move?.querySelectorAll('button') ?? [];
-
-    if (strip && box && move && back && on) {
-        const calm = matchMedia('(prefers-reduced-motion: reduce)');
-
-        const update = (): void => {
-            const max = box.scrollWidth - box.clientWidth;
-            const over = max > 1;
-            const left = over && box.scrollLeft > 1;
-            const right = over && box.scrollLeft < max - 1;
-            strip.classList.toggle('more-l', left);
-            strip.classList.toggle('more-r', right);
-            move.hidden = !over;
-            // aria-disabled, not disabled, so the button keeps focus at the end
-            back.setAttribute('aria-disabled', String(!left));
-            on.setAttribute('aria-disabled', String(!right));
-            // only a Tab stop when there's something to scroll
-            if (over) {
-                box.tabIndex = 0;
-                box.setAttribute('role', 'region');
-                box.setAttribute('aria-label', 'Our work, scrolls sideways');
-            } else {
-                for (const a of ['tabindex', 'role', 'aria-label']) box.removeAttribute(a);
-            }
-        };
-
-        const go = (dir: number): void =>
-            box.scrollBy({ left: dir * box.clientWidth * 0.75, behavior: calm.matches ? 'auto' : 'smooth' });
-        back.addEventListener('click', () => go(-1));
-        on.addEventListener('click', () => go(1));
-        box.addEventListener('scroll', update, { passive: true });
-
-        // browsers can leave a half-hidden link where it is on focus. Go to its snap
-        // point: anywhere else and the snapping pulls it straight back under the fade
-        box.addEventListener('focusin', (e) => {
-            const a = e.target;
-            if (!(a instanceof HTMLElement) || a === box || !a.matches(':focus-visible')) return;
-            const b = box.getBoundingClientRect();
-            const r = a.getBoundingClientRect();
-            const s = getComputedStyle(box);
-            const from = b.left + parseFloat(s.scrollPaddingLeft);
-            const to = b.right - parseFloat(s.scrollPaddingRight);
-            if (r.left < from - 1 || r.right > to + 1) box.scrollBy({ left: r.left - from, behavior: 'auto' });
-        });
-
-        const ro = new ResizeObserver(update);
-        ro.observe(box);
-        box.querySelectorAll('li').forEach((li) => ro.observe(li));
-        update();
-    }
-</script>

@@ -172,7 +172,7 @@ test.describe('Lake scene', () => {
   test('losing the WebGL context drops back to still, with the page usable', async ({ page }) => {
     await page.goto('/');
     await requireLive(page);
-    await scrollStoryTo(page, STAGES.design);
+    await scrollStoryTo(page, STAGES.research);
     await page.waitForTimeout(600);
     const lost = await page.evaluate(() => {
       const gl = (document.getElementById('gl') as HTMLCanvasElement).getContext('webgl');
@@ -255,7 +255,7 @@ test.describe('Lake scene', () => {
     test.slow();
     await page.goto('/');
     await requireLive(page);
-    await scrollStoryTo(page, STAGES.design);
+    await scrollStoryTo(page, STAGES.research);
     // two sets of six long frames, one to drop the scale and one to give up, plus the 2.5s warm-up
     await blockFrames(page, 450, 40);
     await expect(page.locator('#story')).toHaveClass('story still', { timeout: 40_000 });
@@ -338,8 +338,8 @@ test.describe('Lake scene', () => {
     });
     await page.goto('/');
     await requireLive(page);
-    await scrollStoryTo(page, STAGES.prototype);
-    await expect.poll(() => stepOpacity(page, 3), { message: 'Prototype step shows' }).toBeGreaterThan(0.9);
+    await scrollStoryTo(page, STAGES.personal);
+    await expect.poll(() => stepOpacity(page, 3), { message: 'Personal step shows' }).toBeGreaterThan(0.9);
     expect(await stepOpacity(page, 0), 'hero has gone').toBeLessThan(0.1);
   });
 
@@ -351,12 +351,12 @@ test.describe('Lake scene', () => {
     // run the frame clock well ahead, or a stall on a busy machine lets the real
     // clock catch up and the 16ms frame below turns into a long one
     await stepFrame(page, 60_000);
-    await scrollStoryTo(page, STAGES.discovery);
+    await scrollStoryTo(page, STAGES.systems);
     // one frame in, a story with weight has barely started to move
     await stepFrame(page, 16);
-    expect(await stepOpacity(page, 1), 'Discovery one frame after the jump').toBeLessThan(0.1);
-    await settleStoryAt(page, STAGES.discovery);
-    expect(await stepOpacity(page, 1), 'Discovery once settled').toBeGreaterThan(0.9);
+    expect(await stepOpacity(page, 1), 'Systems one frame after the jump').toBeLessThan(0.1);
+    await settleStoryAt(page, STAGES.systems);
+    expect(await stepOpacity(page, 1), 'Systems once settled').toBeGreaterThan(0.9);
   });
 
   test('device pixel ratio is capped at 2', async ({ browser, browserName }, info) => {
@@ -395,27 +395,27 @@ test.describe('Scroll story', () => {
     await requireLive(page);
   });
 
-  test('the app stays inert until the Prototype stage, and swatches show at System', async ({ page }) => {
+  test('the app stays inert until the Personal stage, and swatches show at Industrial', async ({ page }) => {
     expect(await mockInert(page), 'at the hero').toBe(true);
-    for (const [name, v] of [['discovery', STAGES.discovery], ['design', STAGES.design]] as const) {
+    for (const [name, v] of [['systems', STAGES.systems], ['research', STAGES.research]] as const) {
       await scrollStoryTo(page, v);
       await page.waitForTimeout(800);
       expect(await mockInert(page), `at ${name}`).toBe(true);
     }
-    await scrollStoryTo(page, STAGES.prototype);
-    await expect.poll(() => mockInert(page), { message: 'at prototype' }).toBe(false);
+    await scrollStoryTo(page, STAGES.personal);
+    await expect.poll(() => mockInert(page), { message: 'at personal' }).toBe(false);
     await expect.poll(() => stepOpacity(page, 3)).toBeGreaterThan(0.9);
-    expect(await stepOpacity(page, 4), 'System step not shown yet').toBeLessThan(0.1);
+    expect(await stepOpacity(page, 4), 'Industrial step not shown yet').toBeLessThan(0.1);
 
-    await scrollStoryTo(page, STAGES.system);
+    await scrollStoryTo(page, STAGES.industrial);
     await expect.poll(() => stepOpacity(page, 4)).toBeGreaterThan(0.9);
     await expect(page.locator('#sw')).toBeVisible();
     await expect(page.locator('#sw button').first()).toBeInViewport();
-    expect(await mockInert(page), 'at system').toBe(false);
+    expect(await mockInert(page), 'at industrial').toBe(false);
 
     // and back again
-    await scrollStoryTo(page, STAGES.discovery);
-    await expect.poll(() => mockInert(page), { message: 'back at discovery' }).toBe(true);
+    await scrollStoryTo(page, STAGES.systems);
+    await expect.poll(() => mockInert(page), { message: 'back at systems' }).toBe(true);
   });
 
   test('the header is clear while the stage is pinned and solid as soon as it leaves', async ({ page }) => {
@@ -465,8 +465,8 @@ test.describe('Scroll story', () => {
     expect(await jump.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
 
     const buttons = jump.locator('button[data-go]');
-    await expect(buttons).toHaveText(['Discovery', 'Design', 'Prototype', 'System']);
-    const stops = [STAGES.discovery, STAGES.design, STAGES.prototype, STAGES.system];
+    await expect(buttons).toHaveText(['Systems', 'R&D', 'Personal', 'Industrial']);
+    const stops = [STAGES.systems, STAGES.research, STAGES.personal, STAGES.industrial];
     for (let i = 0; i < 4; i++) {
       const b = buttons.nth(i);
       await b.focus();
@@ -488,13 +488,13 @@ test.describe('Scroll story', () => {
     expect(await page.locator('#jump').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
   });
 
-  test('after a jump to Services, Tab carries on from the Discovery copy and Shift+Tab goes to the jump bar', async ({ page, browserName }) => {
+  test('after a jump to Services, Tab carries on from the Systems copy and Shift+Tab goes to the jump bar', async ({ page, browserName }) => {
     const alt = browserName === 'webkit' ? 'Alt+' : '';
     const jumpToServices = async () => {
       await page.locator('#nav a[href="#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
       await expect(page.locator('#story .step').nth(1)).toBeFocused();
       // all the way there: cutting a smooth scroll short here upsets the next one in Chromium
-      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.001);
+      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.systems), { timeout: 8000 }).toBeLessThan(0.001);
     };
     await jumpToServices();
     await page.keyboard.press(`${alt}Shift+Tab`);
@@ -512,23 +512,91 @@ test.describe('Scroll story', () => {
     expect(where, 'next stop is a control further down, not back at the hero').toEqual({ tag: 'BUTTON', forward: true });
   });
 
-  test('"See our services" and nav Services go to the Discovery stage', async ({ page }, info) => {
+  test('"See our services" and nav Services go to the Systems stage', async ({ page }, info) => {
     if (projectSize(info) !== 'phone') {
       // hidden in the phone story layout
       await page.getByRole('link', { name: 'See our services' }).focus();
       await page.keyboard.press('Enter');
-      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.02);
+      await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.systems), { timeout: 8000 }).toBeLessThan(0.02);
       // the scroll position comes from a mark at the top of the story, but focus belongs on the copy
       await expect(page.locator('#story .step').nth(1)).toBeFocused();
       await scrollStoryTo(page, 0);
       await page.waitForTimeout(300);
     }
     await page.locator('#nav a[href="#services"]').evaluate((a) => (a as HTMLAnchorElement).click());
-    await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.discovery), { timeout: 8000 }).toBeLessThan(0.02);
+    await expect.poll(async () => Math.abs((await storyProgress(page)) - STAGES.systems), { timeout: 8000 }).toBeLessThan(0.02);
     await expect.poll(() => stepOpacity(page, 1)).toBeGreaterThan(0.9);
     await expect(page).toHaveURL(/#services$/);
   });
 
+});
+
+test('the four services, in order, each with its own jump button', async ({ page }) => {
+  await presetConsent(page, 'rejected');
+  await page.goto('/');
+  // the first step is the hero
+  const steps = page.locator('#story .step');
+  await expect(steps).toHaveCount(5);
+  await expect(steps.locator('h2')).toHaveText([
+    'Systems design and engineering',
+    'Robotics consulting for R&D',
+    'Personal and educational robots',
+    'Robotics for industrial use',
+  ]);
+  await expect(page.locator('#jump button')).toHaveText(['Systems', 'R&D', 'Personal', 'Industrial']);
+  await expect(steps.nth(3).locator('.note')).toHaveText('Sample app, made up for this page.');
+  await expect(steps.nth(4).locator('#sw')).toHaveCount(1);
+});
+
+test.describe('Copy beside the sample app', () => {
+  // short and wide, then a small phone and a laptop
+  const sizes = [[568, 320], [640, 400], [667, 375], [720, 450], [844, 390], [320, 568], [1440, 900]];
+  for (const [width, height] of sizes) {
+    test(`at ${width}x${height} the sample label and the last two steps are in sight and clear of the app`, async ({ page }, info) => {
+      test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+      await page.setViewportSize({ width, height });
+      await presetConsent(page, 'rejected');
+      await installFrameClock(page);
+      await page.goto('/');
+      await requireLive(page);
+      await page.evaluate(() => document.fonts.ready);
+      await holdFrames(page);
+
+      for (const [i, v] of [[3, STAGES.personal], [4, STAGES.industrial]]) {
+        await settleStoryAt(page, v);
+        expect(await stepOpacity(page, i), `step ${i} shows`).toBeGreaterThan(0.9);
+        const step = page.locator('#story .step').nth(i);
+        if (i === 3) {
+          const note = step.getByText('Sample app, made up for this page.', { exact: true });
+          await expect(note).toBeVisible();
+          await expect(note).toBeInViewport({ ratio: 1 });
+        }
+        const problems = await step.evaluate((step) => {
+          const out: string[] = [];
+          const shown = (e: Element) => {
+            const r = e.getBoundingClientRect();
+            return r.width > 1 && r.height > 1 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          };
+          const others = [...document.querySelectorAll('#mock, #mock .part, #mock .tag, #jump, #jump button, #top')].filter(shown);
+          if (!others.some((o) => o.id === 'mock')) out.push('the app is not showing');
+          for (const el of step.querySelectorAll('h2, p, #sw')) {
+            const r = el.getBoundingClientRect();
+            const name = el.id || el.textContent?.trim().slice(0, 30);
+            if (!shown(el)) out.push(`${name} is hidden`);
+            if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${name} runs off the screen`);
+            for (const o of others) {
+              const b = o.getBoundingClientRect();
+              if (r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1) {
+                out.push(`${name} (${Math.round(r.top)}..${Math.round(r.bottom)}) overlaps ${o.id || o.className || o.textContent} (${Math.round(b.top)}..${Math.round(b.bottom)})`);
+              }
+            }
+          }
+          return out;
+        });
+        expect(problems, `step ${i}`).toEqual([]);
+      }
+    });
+  }
 });
 
 test('the jump bar steps aside while the cookie banner is open', async ({ page }) => {
@@ -536,7 +604,7 @@ test('the jump bar steps aside while the cookie banner is open', async ({ page }
   await page.goto('/');
   await requireLive(page);
   await expect(page.locator('#cookieOverlay')).toBeVisible();
-  await scrollStoryTo(page, STAGES.design);
+  await scrollStoryTo(page, STAGES.research);
   await page.waitForTimeout(800);
   expect(await page.locator('#jump').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
   await page.locator('#cookieReject').focus();
@@ -550,13 +618,13 @@ test.describe('Arriving at /#services from another page', () => {
     await presetConsent(page, 'rejected');
   });
 
-  // the visitor ends up on Discovery and stays there. Looking once isn't enough:
+  // the visitor ends up on Systems and stays there. Looking once isn't enough:
   // WebKit can redo its own jump to #services a few hundred ms after load
-  async function expectStaysOnDiscovery(page: Page): Promise<void> {
+  async function expectStaysOnSystems(page: Page): Promise<void> {
     const mode = await settleStory(page);
     if (mode === 'still') test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
     expect(mode).toBe('live');
-    const off = async () => Math.abs((await storyProgress(page)) - STAGES.discovery);
+    const off = async () => Math.abs((await storyProgress(page)) - STAGES.systems);
     await expect.poll(off, { timeout: 5000 }).toBeLessThan(0.03);
     await page.waitForTimeout(1200);
     expect(await off(), 'still there 1.2s later').toBeLessThan(0.03);
@@ -564,17 +632,17 @@ test.describe('Arriving at /#services from another page', () => {
     await expect(page.locator('#story .step').nth(1).locator('h2')).toBeInViewport();
   }
 
-  test('lands on the Discovery stage', async ({ page }) => {
+  test('lands on the Systems stage', async ({ page }) => {
     await page.goto('/privacy-policy.html');
     const link = page.locator('#nav a[href="/#services"]');
     await expect(link).toHaveCount(1);
     await link.evaluate((a) => (a as HTMLAnchorElement).click());
     await page.waitForURL(/\/#services$/);
     await page.waitForLoadState('load');
-    await expectStaysOnDiscovery(page);
+    await expectStaysOnSystems(page);
   });
 
-  test('a late jump by the browser itself still ends on the Discovery stage', async ({ page }) => {
+  test('a late jump by the browser itself still ends on the Systems stage', async ({ page }) => {
     // going to the same #link again makes every engine redo its own jump, which is
     // what WebKit does unprompted on a busy machine
     await page.addInitScript(() => {
@@ -583,7 +651,7 @@ test.describe('Arriving at /#services from another page', () => {
     await page.goto('/#services');
     await page.waitForLoadState('load');
     await page.waitForTimeout(400);
-    await expectStaysOnDiscovery(page);
+    await expectStaysOnSystems(page);
   });
 
   test('with reduced motion, lands on the services copy', async ({ page }) => {
