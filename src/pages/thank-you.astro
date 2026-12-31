@@ -1,0 +1,29 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import CookieConsent from '../components/CookieConsent.astro';
+---
+<BaseLayout
+    title="Thank you | Techlake"
+    description="Your message has reached Techlake and we'll reply within one working day."
+    bodyClass="thankyou-page"
+>
+    <meta slot="head" name="robots" content="noindex, nofollow">
+
+    <Nav />
+
+    <main id="main" class="doc thanks">
+        <header class="doc-head">
+            <h1>Thanks for getting in touch.</h1>
+        </header>
+        <p class="lead">We'll reply within one working day.</p>
+        <div class="row">
+            <a href="/" class="btn">Back to the home page</a>
+        </div>
+        <p class="more">In the meantime, see what we've built: <a href="/cribfin/">Cribfin</a> and <a href="https://mectek.app">Mectek</a>.</p>
+    </main>
+
+    <Footer />
+    <CookieConsent />
+</BaseLayout>

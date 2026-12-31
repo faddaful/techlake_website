@@ -1,0 +1,41 @@
+/*
+  Archivo variable, Latin subset. wdth 100-125, wght 400-700.
+  Source: google/fonts ofl/archivo, Archivo[wdth,wght].ttf. SIL OFL 1.1, see /fonts/OFL.txt.
+  Preload it in the head:
+  <link rel="preload" href="/fonts/archivo-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+*/
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo-latin-var.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-stretch: 100% 125%;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+/*
+  Metric-matched fallbacks so the swap doesn't shift the layout.
+  Measured against Arial with English letter frequencies: body at wdth 100 / wght 400,
+  display at wdth 125 / wght 560. Liberation Sans and Arimo share Arial's metrics.
+*/
+@font-face {
+  font-family: "Archivo Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 98.11%;
+  ascent-override: 89.49%;
+  descent-override: 21.41%;
+  line-gap-override: 0%;
+}
+
+/* headlines are set at 125% width, so they need a much wider stand-in */
+@font-face {
+  font-family: "Archivo Wide Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 130.68%;
+  ascent-override: 67.19%;
+  descent-override: 16.07%;
+  line-gap-override: 0%;
+}

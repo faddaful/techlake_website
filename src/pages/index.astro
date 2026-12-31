@@ -1,0 +1,55 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Nav from '../components/Nav.astro';
+import Story from '../components/Story.astro';
+import WorkList from '../components/WorkList.astro';
+import Clients from '../components/Clients.astro';
+import About from '../components/About.astro';
+import Contact from '../components/Contact.astro';
+import Footer from '../components/Footer.astro';
+import CookieConsent from '../components/CookieConsent.astro';
+---
+<BaseLayout
+    title="Techlake | World Leading Systems Design and Robotics Company"
+    description="We design digital systems and robotics, everything from factory-floor arms and warehouse movers to surgical systems, autonomous drones and humanoid robots."
+    forms={true}
+>
+    <Fragment slot="head">
+        {/* runs before first paint: marks browsers that can show the lake, so the
+            story is laid out for it from the start and the still hero image isn't
+            fetched. motion.ts sets tl-still when the scene was too slow this visit. */}
+        <script is:inline>
+            (function () {
+                try {
+                    if (matchMedia('(prefers-reduced-motion: reduce)').matches || sessionStorage.getItem('tl-still')) return;
+                    if (document.createElement('canvas').getContext('webgl')) document.documentElement.classList.add('gl');
+                } catch {
+                    // canvas or storage blocked: stay still
+                }
+            })();
+        </script>
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="Techlake">
+        <meta property="og:title" content="Techlake | World Leading Systems Design and Robotics Company">
+        <meta property="og:description" content="We design digital systems and robotics, everything from factory-floor arms and warehouse movers to surgical systems, autonomous drones and humanoid robots.">
+        <meta property="og:url" content="https://techlake.co/">
+        <meta property="og:image" content="https://techlake.co/images/techlake_logo.png">
+
+        <meta name="twitter:card" content="summary">
+        <meta name="twitter:title" content="Techlake | World Leading Systems Design and Robotics Company">
+        <meta name="twitter:description" content="We design digital systems and robotics, everything from factory-floor arms and warehouse movers to surgical systems, autonomous drones and humanoid robots.">
+    </Fragment>
+
+    <Nav home />
+    <main id="main">
+        <Story />
+        <WorkList />
+        <Clients />
+        <div class="end">
+            <About />
+            <Contact />
+        </div>
+    </main>
+    <Footer />
+    <CookieConsent />
+</BaseLayout>

@@ -1,0 +1,20 @@
+---
+const own = [
+  { id: 'cribfin', name: 'Cribfin', href: '/cribfin/', mark: '/images/cribfin-avatar-C-light.svg', line: 'Remote management for property in Nigeria.' },
+  { id: 'mectek', name: 'Mectek', href: 'https://mectek.app', mark: '/images/mectek-mark.svg', line: 'Workshop management software for Nigerian mechanics.' },
+];
+---
+<section class="work" id="products">
+    <div class="work-head">
+        <div>
+            <h2>Our work</h2>
+            <p>Two products of our own, one for property and one for workshops.</p>
+        </div>
+    </div>
+    {/* Safari drops list semantics when list-style is none, so the role is spelt out */}
+    <ul class="own-list" role="list">
+        {own.map((p) => (
+            <li id={p.id}><a href={p.href}><img src={p.mark} width="48" height="48" alt="">{p.name}</a><p>{p.line}</p></li>
+        ))}
+    </ul>
+</section>
