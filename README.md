@@ -1,6 +1,6 @@
 # Techlake website
 
-The marketing site for Techlake Ltd, a SaaS product design consultancy. It lives at [techlake.co](https://techlake.co).
+The marketing site for Techlake Ltd, a systems design and robotics company. It lives at [techlake.co](https://techlake.co).
 
 It's a static Astro site. The server is shared Apache with PHP and has no Node, so only the built files in `dist/` go live. `/cribfin/` is a separate product page with its own brand and ships unchanged from `public/cribfin/`.
 

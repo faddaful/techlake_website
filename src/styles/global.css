@@ -932,11 +932,10 @@ html.menu-open #cookieOverlay { display: none; }
   border-bottom: 1px solid var(--line);
   color: var(--text-lead);
   vertical-align: top;
-  overflow-wrap: anywhere;
+  /* not anywhere: that lets the narrow columns split short names mid-word */
+  overflow-wrap: break-word;
 }
 .prose td:first-child { color: var(--foam); font-weight: var(--wght-label); }
-.contact-box { margin-top: 8px; padding: 4px 24px 8px; border: 1px solid var(--line); border-radius: var(--radius); }
-.contact-box h3 { margin-top: 20px; }
 
 /* tables stack into labelled rows so they never scroll sideways */
 @media (max-width: 600px) {
@@ -946,7 +945,6 @@ html.menu-open #cookieOverlay { display: none; }
   .prose td { padding: 2px 0; border: 0; }
   .prose td:first-child { margin-bottom: 4px; font-size: var(--fs-ui); }
   .prose td[data-label]:not(:first-child)::before { content: attr(data-label) ": "; color: var(--mist); }
-  .contact-box { padding-inline: 16px; }
 }
 @media (min-width: 1100px) {
   .doc:not(.thanks) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }

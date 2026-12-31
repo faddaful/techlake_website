@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { test, expect, BROKEN_MOUSE_REASON, presetConsent, projectSize, settleStory, TECHLAKE_PAGES, type BlockedRequest } from './fixtures';
+import { test, expect, BROKEN_MOUSE_REASON, NO_WEBGL_REASON, presetConsent, projectSize, settleStory, TECHLAKE_PAGES, webglAvailable, type BlockedRequest } from './fixtures';
 
 // the approved wording, from the Copy section of the brief
 const BANNER_TEXT =
@@ -321,6 +321,47 @@ test.describe('Things that happen during a jump', () => {
       });
     });
   }
+
+  // Chromium can put the page back at the end of the jump just after Tab has placed
+  // focus, but only when Tab lands within a pixel or so of the end, and not every
+  // time. So this plays the late step itself, a frame after the site's own scripts
+  test('a late step of the smooth scroll cannot pull the page off the control just tabbed to', async ({ page, browserName }, info) => {
+    test.skip(projectSize(info) !== 'phone', 'sets its own size; once per browser');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto('/');
+    const mode = await settleStory(page);
+    if (mode === 'still') test.skip(!(await webglAvailable(page)), NO_WEBGL_REASON);
+    expect(mode).toBe('live');
+    await expect(page.locator('#cookieOverlay')).toBeVisible();
+    await press(page, '#services');
+    await expectAtSection(page, 'services');
+    await page.evaluate(() => {
+      const end = scrollY;
+      const w = window as unknown as { __late?: { from: number; to: number } };
+      document.addEventListener(
+        'focusin',
+        () =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const from = scrollY;
+              scrollTo({ top: end, behavior: 'instant' });
+              w.__late = { from, to: scrollY };
+            }),
+          ),
+        { once: true },
+      );
+    });
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(page.locator('#sw button').first()).toBeFocused();
+    const late = () => page.evaluate(() => (window as unknown as { __late?: { from: number; to: number } }).__late);
+    await expect.poll(late).toBeTruthy();
+    const step = await late();
+    expect((step?.from ?? 0) - (step?.to ?? 0), 'the late step really moved the page').toBeGreaterThan(200);
+
+    await page.waitForTimeout(500);
+    expect(await seen(page), 'the swatch is back in sight').toEqual({ control: true, visible: true });
+    await expect.poll(() => page.evaluate(() => Number(getComputedStyle(document.activeElement?.closest('.step') as Element).opacity))).toBeGreaterThan(0.9);
+  });
 
   test('hero buttons lift clear of the banner while focused, then the copy goes back', async ({ page, browserName }, info) => {
     test.skip(projectSize(info) !== 'phone', 'sets its own size; once per browser');

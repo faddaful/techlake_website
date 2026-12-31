@@ -10,8 +10,14 @@ let land: (() => void) | null = null;
 // and the one just landed early. Chromium can add the last step of the smooth scroll
 // on top a frame later, so it gets landed once more
 let landed: (() => void) | null = null;
+// it can also put the page back at the end of that jump a few frames after focus has
+// been placed, so for a moment the page is held where focus left it
+let hold: number | null = null;
+let holdUntil = 0;
 
 export function jump(to: (behavior: ScrollBehavior) => void): void {
+  hold = null;
+  holdUntil = 0;
   land = () => to('instant');
   to(calm.matches ? 'instant' : 'smooth');
 }
@@ -40,8 +46,13 @@ export function onKeyFocus(place: (el: HTMLElement) => void): void {
     if (!(el instanceof HTMLElement)) return;
     requestAnimationFrame(() => {
       if (document.activeElement !== el || !el.matches(':focus-visible:not([tabindex="-1"])')) return;
-      if (relandJump()) el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      if (relandJump()) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        holdUntil = performance.now() + 300;
+      }
       place(el);
+      // more than one script places focus; the last one to run has the final say
+      if (performance.now() < holdUntil) hold = scrollY;
     });
   });
 }
@@ -53,16 +64,32 @@ export function clearBottom(): number {
   return banner?.offsetHeight ? banner.offsetTop - 8 : innerHeight;
 }
 
+addEventListener(
+  'scroll',
+  () => {
+    if (hold === null || Math.abs(scrollY - hold) <= 1) return;
+    if (performance.now() < holdUntil) scrollTo({ top: hold, behavior: 'instant' });
+    else hold = null;
+  },
+  { passive: true },
+);
+
 const drop = (): void => {
   land = null;
   landed = null;
+  hold = null;
+  holdUntil = 0;
 };
 for (const type of ['wheel', 'touchstart', 'pointerdown']) addEventListener(type, drop, { capture: true, passive: true });
 // capture, so it runs before the browser moves focus
 addEventListener(
   'keydown',
   (e) => {
-    if (e.key === 'Tab') finishJump();
+    if (e.key === 'Tab') {
+      // the browser is about to scroll for the next control
+      hold = null;
+      finishJump();
+    }
     // Shift and friends arrive on their own first, on the way to Shift+Tab
     else if (!['Shift', 'Alt', 'Control', 'Meta'].includes(e.key)) drop();
   },
