@@ -6,6 +6,7 @@ import {
   mockTurnstile,
   mockWeb3Forms,
   presetConsent,
+  type Web3FormsMock,
   type Web3FormsReply,
 } from './fixtures';
 
@@ -23,6 +24,9 @@ const MSG = {
 
 // the fallback address is the one agreed exception allowed in the HTML
 const failText = (email: string) => `Your message was not sent. Try again, or email ${email}.`;
+
+// after the hidden box caught a message
+const trapText = (email: string) => `Your message was not sent. Press Send message again, or email ${email}.`;
 
 // read from the page so no config.php value is ever written into a test
 async function contactEmail(page: Page): Promise<string> {
@@ -254,19 +258,81 @@ test.describe('Contact form', () => {
     expect((await conversionCounts(page)).calls).toBe(0);
   });
 
-  test('honeypot filled: shows the normal success message and posts nothing', async ({ page }) => {
+  // password managers can fill the hidden box for a real person, so a caught message
+  // must say it wasn't sent, and sending it again has to work
+  const fillTrap = (page: Page) =>
+    page.evaluate(() => {
+      (document.getElementById('website_url') as HTMLInputElement).value = 'http://spam.example';
+    });
+
+  async function expectCaught(page: Page, posts: unknown[]): Promise<void> {
+    // role=status is what gets it read out
+    const said = page.getByRole('status');
+    await expect(said).toHaveText(trapText(await contactEmail(page)));
+    await expect(said).toHaveAttribute('id', 'said');
+    await expect(said).toHaveClass(/\bbad\b/);
+    await expect(said).toBeVisible();
+    await expect(page.locator('#website_url')).toHaveValue('');
+    await expect(page.locator('#nm')).toHaveValue('Test Person');
+    await expect(page.locator('#em')).toHaveValue('test@example.com');
+    await expect(page.locator('#co')).toHaveValue('Example Ltd');
+    await expect(page.locator('#ms')).toHaveValue('Automated test message. Please ignore.');
+    await expect(page.locator('#send')).toHaveText('Send message');
+    await expect(page.locator('#send')).toBeEnabled();
+    // long enough for a stray post to show up
+    await page.waitForTimeout(300);
+    expect(posts).toHaveLength(0);
+    expect(await conversionCounts(page)).toMatchObject({ calls: 0, events: 0 });
+    const resets = await page.evaluate(() => (window as unknown as { __turnstile: { resets: number } }).__turnstile.resets);
+    expect(resets, 'the unused Turnstile token is kept').toBe(0);
+  }
+
+  async function expectSentOnce(page: Page, mock: Web3FormsMock): Promise<void> {
+    await expect(page.locator('#said')).toHaveText(MSG.sent);
+    await expect(page.locator('#said')).not.toHaveClass(/\bbad\b/);
+    await expect(page.locator('#nm')).toHaveValue('');
+    await page.waitForTimeout(300);
+    expect(mock.posts).toHaveLength(1);
+    for (const f of EXPECTED_FIELDS) expect(mock.posts[0].fields, `posted body should include ${f}`).toContain(f);
+    expect(mock.posts[0].trap, 'website_url goes out empty').toBe('');
+    expect(await conversionCounts(page)).toMatchObject({ calls: 1, events: 1, sendTo: [SEND_TO] });
+  }
+
+  test('hidden box filled: says it was not sent and keeps the input, then a second press sends once', async ({ page }) => {
     const mock = await mockWeb3Forms(page, { json: { success: true } });
     await mockTurnstile(page);
     await openForm(page);
     await fillValid(page);
-    await page.evaluate(() => {
-      (document.getElementById('website_url') as HTMLInputElement).value = 'http://spam.example';
-    });
+    await fillTrap(page);
     await page.click('#send');
-    await expect(page.locator('#said')).toHaveText(MSG.sent);
-    await page.waitForTimeout(300);
-    expect(mock.posts).toHaveLength(0);
-    expect((await conversionCounts(page)).calls).toBe(0);
+    await expectCaught(page, mock.posts);
+
+    await page.click('#send');
+    await expectSentOnce(page, mock);
+  });
+
+  test('hidden box filled again before the second press: caught again, and the third press sends once', async ({ page }) => {
+    const mock = await mockWeb3Forms(page, { json: { success: true } });
+    await mockTurnstile(page);
+    await openForm(page);
+    await fillValid(page);
+    for (let i = 0; i < 2; i++) {
+      await fillTrap(page);
+      await page.click('#send');
+      await expectCaught(page, mock.posts);
+    }
+    await page.click('#send');
+    await expectSentOnce(page, mock);
+  });
+
+  test('the hidden box asks browsers and password managers to leave it alone', async ({ page }) => {
+    await page.goto('/#contact');
+    const trap = page.locator('#website_url');
+    await expect(trap).toHaveAttribute('autocomplete', 'off');
+    await expect(trap).toHaveAttribute('tabindex', '-1');
+    await expect(trap).toHaveAttribute('data-1p-ignore', /.*/);
+    await expect(trap).toHaveAttribute('data-lpignore', 'true');
+    await expect(trap).toHaveAttribute('data-bwignore', 'true');
   });
 
   test('missing TECHLAKE_FORM_KEY fails without posting', async ({ page }) => {

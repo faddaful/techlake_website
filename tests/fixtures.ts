@@ -25,13 +25,20 @@ export interface BlockedRequest {
 
 export interface FormPost {
   fields: string[];
+  // what went out in the hidden spam box; the only value a test ever reads
+  trap: string | undefined;
   contentType: string;
 }
 
-// multipart bodies from FormData; only the field names matter, never the values
+// multipart bodies from FormData; names only, because the values include the form key
 function multipartFieldNames(req: Request): string[] {
   const body = req.postDataBuffer()?.toString('utf8') ?? '';
   return [...body.matchAll(/Content-Disposition: form-data; name="([^"]+)"/gi)].map((m) => m[1]);
+}
+
+function multipartTrap(req: Request): string | undefined {
+  const body = req.postDataBuffer()?.toString('utf8') ?? '';
+  return /name="website_url"\r\n\r\n([^\r]*)\r\n/i.exec(body)?.[1];
 }
 
 const CORS = {
@@ -69,7 +76,7 @@ export async function mockWeb3Forms(
       await route.fulfill({ status: 204, headers: CORS });
       return;
     }
-    posts.push({ fields: multipartFieldNames(req), contentType: req.headers()['content-type'] ?? '' });
+    posts.push({ fields: multipartFieldNames(req), trap: multipartTrap(req), contentType: req.headers()['content-type'] ?? '' });
     await gate;
     if ('hang' in reply) return;
     if ('abort' in reply) {
