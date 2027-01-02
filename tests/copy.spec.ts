@@ -3,17 +3,17 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { test, expect, projectBrowser, projectSize } from './fixtures';
 
-// The site sells systems engineering and robotics now, so the old pitch, headline,
-// sample app and UK legal text mustn't linger anywhere, share text included. /cribfin/ has its
-// own copy.
+// SaaS is one of the services again, but the old pitch, headline, sample app and UK
+// legal text mustn't linger anywhere, share text included. /cribfin/ has its own copy.
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const LEGAL = ['privacy-policy.html', 'terms-and-conditions.html'];
 const OLD = [
-  /saas/gi,
+  // covers the old "SaaS product design" too
   /product[ -]design/gi,
+  /saas[ -]idea/gi,
   /fieldnote/gi,
   /from robotics idea/gi,
   // the old spelling, so the case matters
@@ -79,6 +79,19 @@ test.describe('Copy in the built pages', () => {
       doc.querySelectorAll('p, li, td, th, h1, h2, h3').forEach((e) => e.append(' '));
       return [doc.title, description, doc.body.textContent ?? ''].join(' ').replace(/\s+/g, ' ');
     }, readFileSync(DIST + file, 'utf8'));
+
+  test('the first service and the terms both offer SaaS products', async ({ page }) => {
+    const [step, services] = await page.evaluate(
+      ([home, terms]) => {
+        const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+        const heading = [...parse(terms).querySelectorAll('.prose h2')].find((h) => h.textContent?.trim() === 'Our services');
+        return [parse(home).querySelector('#services')?.textContent ?? '', heading?.nextElementSibling?.textContent ?? ''];
+      },
+      [readFileSync(DIST + 'index.html', 'utf8'), readFileSync(DIST + 'terms-and-conditions.html', 'utf8')],
+    );
+    expect(step).toContain('We design and build SaaS products');
+    expect(services).toContain('We design and build SaaS products');
+  });
 
   for (const file of LEGAL) {
     test(`${file} names the company, its number and its address, with no em dashes`, async ({ page }) => {

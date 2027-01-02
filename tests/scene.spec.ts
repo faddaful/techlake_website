@@ -538,7 +538,7 @@ test('the four services, in order, each with its own jump button', async ({ page
   const steps = page.locator('#story .step');
   await expect(steps).toHaveCount(5);
   await expect(steps.locator('h2')).toHaveText([
-    'Systems design and engineering',
+    'SaaS and systems engineering',
     'Robotics consulting for R&D',
     'Personal and educational robots',
     'Robotics for industrial use',
@@ -546,6 +546,73 @@ test('the four services, in order, each with its own jump button', async ({ page
   await expect(page.locator('#jump button')).toHaveText(['Systems', 'R&D', 'Personal', 'Industrial']);
   await expect(steps.nth(3).locator('.note')).toHaveText('Sample app, made up for this page.');
   await expect(steps.nth(4).locator('#sw')).toHaveCount(1);
+});
+
+// everything in the stage that copy must not run into
+const BESIDE = '#mock, #mock .part, #mock .tag, #jump, #jump button, #top, .cl';
+
+// ids, classes or text of the ones showing right now
+function shownBeside(page: Page): Promise<string[]> {
+  return page.evaluate(
+    (sel) =>
+      [...document.querySelectorAll(sel)]
+        .filter((e) => e.getBoundingClientRect().width > 1 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+        .map((e) => e.id || e.className || (e.textContent ?? '')),
+    BESIDE,
+  );
+}
+
+// copy in step i (0 is the hero) that's hidden, off the screen or over something else
+function copyProblems(page: Page, i: number): Promise<string[]> {
+  return page.evaluate(
+    ({ i, sel }) => {
+      const out: string[] = [];
+      const shown = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 1 && r.height > 1 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      };
+      const others = [...document.querySelectorAll(sel)].filter(shown);
+      const step = document.querySelectorAll('#story .step')[i];
+      for (const el of step.querySelectorAll('h1, h2, p, #sw, .btn:not(.alt)')) {
+        const r = el.getBoundingClientRect();
+        const name = el.id || el.textContent?.trim().slice(0, 30);
+        if (!shown(el)) out.push(`${name} is hidden`);
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${name} runs off the screen`);
+        for (const o of others) {
+          const b = o.getBoundingClientRect();
+          if (r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1) {
+            out.push(`${name} (${Math.round(r.top)}..${Math.round(r.bottom)}) overlaps ${o.id || o.className} "${o.textContent?.trim().slice(0, 20)}" (${Math.round(b.top)}..${Math.round(b.bottom)})`);
+          }
+        }
+      }
+      return out;
+    },
+    { i, sel: BESIDE },
+  );
+}
+
+test.describe('Hero and first service in the scroll story', () => {
+  const sizes = [[320, 568], [375, 667], [390, 844], [480, 320], [568, 320], [599, 400], [640, 400], [667, 375], [720, 450], [844, 390], [768, 1024], [1440, 900]];
+  for (const [width, height] of sizes) {
+    test(`at ${width}x${height} the copy is in sight and clear of the labels and the jump bar`, async ({ page }, info) => {
+      test.skip(projectSize(info) !== 'phone', 'sets its own sizes; once per browser');
+      await page.setViewportSize({ width, height });
+      await presetConsent(page, 'rejected');
+      await installFrameClock(page);
+      await page.goto('/');
+      await requireLive(page);
+      await page.evaluate(() => document.fonts.ready);
+      await holdFrames(page);
+
+      await settleStoryAt(page, STAGES.hero);
+      expect(await copyProblems(page, 0), 'hero').toEqual([]);
+
+      await settleStoryAt(page, STAGES.systems);
+      expect(await stepOpacity(page, 1), 'first service shows').toBeGreaterThan(0.9);
+      expect((await shownBeside(page)).filter((n) => n === 'cl'), 'the three labels show').toHaveLength(3);
+      expect(await copyProblems(page, 1), 'first service').toEqual([]);
+    });
+  }
 });
 
 test.describe('Copy beside the sample app', () => {
@@ -571,28 +638,8 @@ test.describe('Copy beside the sample app', () => {
           await expect(note).toBeVisible();
           await expect(note).toBeInViewport({ ratio: 1 });
         }
-        const problems = await step.evaluate((step) => {
-          const out: string[] = [];
-          const shown = (e: Element) => {
-            const r = e.getBoundingClientRect();
-            return r.width > 1 && r.height > 1 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-          };
-          const others = [...document.querySelectorAll('#mock, #mock .part, #mock .tag, #jump, #jump button, #top')].filter(shown);
-          if (!others.some((o) => o.id === 'mock')) out.push('the app is not showing');
-          for (const el of step.querySelectorAll('h2, p, #sw')) {
-            const r = el.getBoundingClientRect();
-            const name = el.id || el.textContent?.trim().slice(0, 30);
-            if (!shown(el)) out.push(`${name} is hidden`);
-            if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${name} runs off the screen`);
-            for (const o of others) {
-              const b = o.getBoundingClientRect();
-              if (r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1) {
-                out.push(`${name} (${Math.round(r.top)}..${Math.round(r.bottom)}) overlaps ${o.id || o.className || o.textContent} (${Math.round(b.top)}..${Math.round(b.bottom)})`);
-              }
-            }
-          }
-          return out;
-        });
+        expect(await shownBeside(page), 'the app shows').toContain('mock');
+        const problems = await copyProblems(page, i);
         expect(problems, `step ${i}`).toEqual([]);
       }
     });
