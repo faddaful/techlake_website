@@ -33,8 +33,8 @@ const NO_TOKEN = 'The security check has not finished. Wait a moment, then send 
 const contactEmail = (): string =>
   typeof CONTACT_EMAIL !== 'undefined' && CONTACT_EMAIL ? CONTACT_EMAIL : '';
 
-const failMessage = (): string =>
-  `Your message was not sent. Try again, or email ${contactEmail() || 'info@techlake.co'}.`;
+const failMessage = (next = 'Try again'): string =>
+  `Your message was not sent. ${next}, or email ${contactEmail() || 'info@techlake.co'}.`;
 
 // order matters: the first failing field gets focus
 const CHECKS: [field: string, error: string, ok: (v: string) => boolean, message: string][] = [
@@ -98,10 +98,12 @@ function initContactForm(): void {
   async function send(): Promise<void> {
     const data = new FormData(form);
 
-    // bots get the normal success message so they don't learn they were caught
+    // autofill can fill this box for a real person, so never claim it was sent. empty it
+    // and let them press again; the Turnstile token is unused, so it's still good
     if (data.get('website_url')) {
-      form.reset();
-      say(SENT);
+      const trap = form.querySelector<HTMLInputElement>('[name="website_url"]');
+      if (trap) trap.value = '';
+      say(failMessage('Press Send message again'), true);
       return;
     }
 
